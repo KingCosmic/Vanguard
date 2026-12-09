@@ -1,143 +1,124 @@
-export type Mode = 'soul'|'kingdom'|'pact';
-export type Card = {name:string; cost:number; text:string; kind:'hit'|'guard'|'heal'|'draw'|'unit'|'blast'|'cleanse'|'curse'|'rally'; value:number; soul?:number; corruption?:number; hp?:number};
-export type Unit = {name:string; atk:number; hp:number};
-export type Side = {hp:number; energy:number; shield:number; corruption:number; score:number; banished:number; fatigue:number; deck:Card[]; hand:Card[]; board:(Unit|null)[]; moved:boolean};
-export type Game = {mode:Mode; round:number; sides:[Side,Side]; log:string[]; winner:0|1|'draw'|null};
-const c=(name:string,cost:number,kind:Card['kind'],value:number,text:string,extra:Partial<Card>={}):Card=>({name,cost,kind,value,text,...extra});
-export const modes={
- soul:{name:'Soulbound',tag:'Sacrifice is your economy',description:'Burn cards forever to gain energy. Every powerful play costs future options.',goal:'Reduce the enemy to 0 health.',rules:'Start with 1 energy. Gain 1 and draw 2 each turn after the opening turn. Sacrifice any card for its soul value; energy carries over. Blocking expires at your next turn. Empty decks inflict increasing fatigue damage.'},
- kingdom:{name:'Kingdoms at War',tag:'Three fronts. One crown.',description:'Deploy troops, shift formations, and fight for control of three lanes.',goal:'Reach 7 victory points, or lead on points after round 15.',rules:'Energy refills to 3–6 as rounds advance. Draw 2 per turn. Each lane holds one unit per side. Move one unit to an adjacent empty lane per turn. After both players act, opposing units deal simultaneous damage; uncontested surviving units score 1 point. Shieldbearers give adjacent allies +1 damage.'},
- pact:{name:'The Hollow Pact',tag:'Power has a price',description:'Invoke forbidden magic, summon horrors, and manage your corruption.',goal:'Defeat your opponent or cause them to reach 10 corruption.',rules:'Energy refills to 3–6. Draw 2 per turn. At 3 corruption, direct damage spells gain +1 damage; at 6 they gain +2 instead and you lose 2 health at the start of each later turn. At 10 corruption you immediately lose. Summons attack at the end of your turn, hitting opposing summons first.'}
-} satisfies Record<Mode,{name:string;tag:string;description:string;goal:string;rules:string}>;
-export const pools:Record<Mode,Card[]>={
- soul:[
- c('Soul Reaver',3,'hit',6,'Deal 6 damage.',{soul:2}),
- c('Ember Bolt',1,'hit',3,'Deal 3 damage.',{soul:1}),
- c('Blood Aegis',2,'guard',6,'Gain 6 block.',{soul:2}),
- c('Quietus',4,'hit',9,'Deal 9 damage.',{soul:3}),
- c('Renewal',2,'heal',5,'Restore 5 health.',{soul:2}),
- c('Soul Sight',1,'draw',2,'Draw 2 cards.',{soul:1}),
- c('Grave Lance',2,'hit',5,'Deal 5 damage.',{soul:2}),
- c('Wisp',0,'guard',2,'Gain 2 block.',{soul:1}),
- c('Starfall',5,'hit',12,'Deal 12 damage.',{soul:3}),
- c('Last Light',3,'heal',8,'Restore 8 health.',{soul:2})],
- kingdom:[
- c('Militia',1,'unit',2,'2 attack / 3 health.',{hp:3}),
- c('Shieldbearer',2,'unit',1,'1 attack / 6 health. Adjacent allies gain +1 damage.',{hp:6}),
- c('Longbow',2,'unit',4,'4 attack / 2 health.',{hp:2}),
- c('Royal Knight',3,'unit',5,'5 attack / 5 health.',{hp:5}),
- c('Siege Ram',4,'unit',7,'7 attack / 4 health.',{hp:4}),
- c('Field Medic',1,'heal',3,'Restore 3 health to a friendly unit.'),
- c('Volley',2,'blast',3,'Deal 3 damage to a targeted enemy unit.'),
- c('War Banner',2,'rally',1,'All friendly units permanently gain 1 attack.'),
- c('Vanguard',2,'unit',3,'3 attack / 4 health.',{hp:4}),
- c('Reinforcements',1,'draw',2,'Draw 2 cards.')],
- pact:[
- c('Forbidden Flame',2,'hit',5,'Deal 5 damage. +2 corruption.',{corruption:2}),
- c('Void Ritual',3,'hit',8,'Deal 8 damage. +3 corruption.',{corruption:3}),
- c('Purification',2,'cleanse',3,'Remove 3 corruption.'),
- c('Ash Ward',1,'guard',4,'Gain 4 block.'),
- c('Blood Offering',1,'draw',2,'Draw 2 cards. +1 corruption.',{corruption:1}),
- c('Hollow Servant',2,'unit',3,'Summon 3/4. +1 corruption.',{hp:4,corruption:1}),
- c('Abyssal Horror',4,'unit',6,'Summon 6/6. +3 corruption.',{hp:6,corruption:3}),
- c('Whispered Curse',2,'curse',2,'Enemy gains 2 corruption. +1 corruption.',{corruption:1}),
- c('Sanctuary',2,'heal',5,'Restore 5 health.'),
- c('Soul Sever',2,'blast',4,'Deal 4 damage to enemy summon. +1 corruption.',{corruption:1})]
-};
-function shuffle<T>(a:T[],random:()=>number):T[]{for(let i=a.length-1;i>0;i--){const j=Math.floor(random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
-const label=(p:number)=>p===0?'You':'Rival';
-function note(g:Game,s:string){g.log=[s,...g.log].slice(0,30)}
-function check(g:Game){
- if(g.winner!==null)return;
- const lost=g.sides.map(s=>s.hp<=0||(g.mode==='pact'&&s.corruption>=10));
- if(lost[0]||lost[1])g.winner=lost[0]&&lost[1]?'draw':lost[0]?1:0;
+import {catalog,resources,validDeck,starters,maxHand} from './cards';
+import type {Resource,Card} from './cards';
+export type Player=0|1;
+export type Instance={id:string;uid:number;reborn:boolean};
+export type Unit={card:Instance;attack:number;hp:number;maxHp:number;ward:boolean;fresh:boolean;poison:number;frozen:boolean};
+export type Side={hp:number;level:number;xp:number;ap:number;pool:Record<Resource,number>;affinities:Resource[];deck:Instance[];hand:Instance[];grave:Instance[];board:(Unit|null)[];fatigue:number};
+export type Game={sides:[Side,Side];turn:Player;round:number;winner:Player|'draw'|null;log:string[]};
+export type Action={type:'play';uid:number;lane?:number;to?:number;graveUid?:number}|{type:'gather';resource:Resource}|{type:'discard';uid:number}|{type:'recover';uid:number}|{type:'draw'}|{type:'level'}|{type:'end'};
+const foe=(p:Player):Player=>p===0?1:0;
+const name=(p:Player)=>p===0?'You':'Rival';
+export function log(g:Game,t:string){g.log=[t,...g.log].slice(0,60)}
+function shuffle<T>(a:T[],random:()=>number){for(let i=a.length-1;i>0;i--){const j=Math.floor(random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
+function check(g:Game){if(g.winner!==null)return;const [a,b]=g.sides;if(a.hp<=0||b.hp<=0)g.winner=a.hp<=0&&b.hp<=0?'draw':a.hp<=0?1:0}
+function heal(s:Side,n:number){s.hp=Math.min(30,s.hp+n)}
+function hurtHero(g:Game,p:Player,n:number){const s=g.sides[p],d=Math.min(Math.max(0,s.hp),n);s.hp=Math.max(0,s.hp-n);return d}
+export function scaled(c:Card,level:number){return {cost:c.cost+(level-1),attack:c.attack+(c.attack>0?level-1:0),hp:c.hp+2*(level-1),power:c.power+(c.power>0&&c.effect!=='draw'&&c.effect!=='resource'&&c.effect!=='sacrifice'?level-1:0)}}
+export function nextLevelXP(s:Side){return s.level===1?3:s.level===2?8:Infinity}
+function draw(g:Game,p:Player,n:number,fatigue=false){const s=g.sides[p];for(let i=0;i<n&&s.hand.length<maxHand;i++){const c=s.deck.pop();if(c)s.hand.push(c);else {if(fatigue){s.fatigue++;hurtHero(g,p,s.fatigue);log(g,name(p)+' took '+s.fatigue+' fatigue damage.')}break}}check(g)}
+function destroy(g:Game,p:Player,l:number){const s=g.sides[p],u=s.board[l];if(!u)return;s.board[l]=null;const c=catalog[u.card.id];log(g,c.name+' fell.');
+ if(c.trait==='rebirth'&&!u.card.reborn&&s.hand.length<maxHand){u.card.reborn=true;s.hand.push(u.card)}else s.grave.push(u.card);
+ if(c.trait==='scavenge')s.pool[c.resource]+=2;
+ if(c.trait==='deathburst'){if(g.sides[foe(p)].board[l])hurtUnit(g,foe(p),l,2);else hurtHero(g,foe(p),2)}
 }
-function damage(s:Side,n:number){const absorbed=Math.min(n,s.shield);s.shield-=absorbed;s.hp=Math.max(0,s.hp-n+absorbed)}
-function draw(g:Game,p:0|1,n:number){
- const s=g.sides[p];for(let i=0;i<n&&g.winner===null;i++){if(s.deck.length){if(s.hand.length<9)s.hand.push(s.deck.pop()!);else {s.deck.pop();note(g,label(p)+' discarded an overflow card.')}}else{s.fatigue++;if(g.mode!=='kingdom'){s.hp-=s.fatigue;note(g,label(p)+' took '+s.fatigue+' fatigue damage.');check(g)}}}
+function hurtUnit(g:Game,p:Player,l:number,n:number){const u=g.sides[p].board[l];if(!u||n<=0)return 0;if(u.ward){u.ward=false;return 0}const d=catalog[u.card.id].trait==='armor'?Math.max(1,n-1):n;const dealt=Math.min(u.hp,d);u.hp-=d;if(u.hp<=0)destroy(g,p,l);return dealt}
+function start(g:Game,p:Player,opening=false){const s=g.sides[p];g.turn=p;s.ap=s.level;for(const r of s.affinities)s.pool[r]+=1;if(!opening)draw(g,p,1,true);if(g.winner!==null)return;
+ for(let l=0;l<5;l++){const u=s.board[l];if(u?.poison){const n=u.poison;u.poison=0;hurtUnit(g,p,l,n);check(g);if(g.winner!==null)return}}log(g,name(p)+' — round '+g.round+', '+s.ap+' action(s).')}
+export function newGame(ids:string[]=starters.Crown,enemy:string[]=starters.Nightfall,random=Math.random):Game{
+ if(!validDeck(ids)||!validDeck(enemy))throw Error('Invalid deck');let uid=0;
+ const side=(list:string[]):Side=>({hp:30,level:1,xp:0,ap:1,pool:Object.fromEntries(resources.map(r=>[r,0])) as Record<Resource,number>,affinities:resources.filter(r=>list.some(id=>catalog[id].resource===r)),deck:shuffle(list.map(id=>({id,uid:++uid,reborn:false})),random),hand:[],grave:[],board:Array(5).fill(null),fatigue:0});
+ const g:Game={sides:[side(ids),side(enemy)],round:1,turn:0,winner:null,log:[]};draw(g,0,4);draw(g,1,4);for(const s of g.sides)for(const r of s.affinities)s.pool[r]=1;start(g,0,true);return g;
 }
-export function newGame(mode:Mode,random=Math.random):Game{
- const make=():Side=>({hp:24,energy:mode==='soul'?1:3,shield:0,corruption:0,score:0,banished:0,fatigue:0,deck:shuffle([...pools[mode],...pools[mode],...pools[mode]],random),hand:[],board:[null,null,null],moved:false});
- const g:Game={mode,round:1,sides:[make(),make()],log:['Round 1 — your turn.'],winner:null};draw(g,0,5);draw(g,1,5);return g;
-}
-export function canPlay(g:Game,p:0|1,index:number,lane:number):boolean{
- const s=g.sides[p],e=g.sides[p===0?1:0],card=s.hand[index];if(g.winner!==null||!card||s.energy<card.cost||lane<0||lane>2)return false;
- if(card.kind==='unit')return !s.board[lane];
- if(card.kind==='blast')return !!e.board[lane];
- if(card.kind==='heal'&&g.mode==='kingdom')return !!s.board[lane];
- if(card.kind==='rally')return s.board.some(Boolean);
- return true;
-}
-export function play(g:Game,p:0|1,index:number,lane=1):boolean{
- if(!canPlay(g,p,index,lane))return false;
- const s=g.sides[p],e=g.sides[p===0?1:0],card=s.hand.splice(index,1)[0];s.energy-=card.cost;
- s.corruption+=card.corruption??0;note(g,label(p)+' played '+card.name+'.');check(g);if(g.winner!==null)return true;
- const boost=g.mode==='pact'?(s.corruption>=6?2:s.corruption>=3?1:0):0;
- switch(card.kind){
- case 'hit':damage(e,card.value+boost);break;
- case 'guard':s.shield+=card.value;break;
- case 'heal':if(g.mode==='kingdom')s.board[lane]!.hp+=card.value;else s.hp=Math.min(24,s.hp+card.value);break;
- case 'draw':draw(g,p,card.value);break;
- case 'unit':s.board[lane]={name:card.name,atk:card.value,hp:card.hp!};break;
- case 'blast':e.board[lane]!.hp-=card.value;if(e.board[lane]!.hp<=0)e.board[lane]=null;break;
- case 'cleanse':s.corruption=Math.max(0,s.corruption-card.value);break;
- case 'curse':e.corruption+=card.value;break;
- case 'rally':s.board.forEach(u=>{if(u)u.atk+=card.value});break;
- }check(g);return true;
-}
-export function sacrifice(g:Game,p:0|1,index:number):boolean{
- const s=g.sides[p],card=s.hand[index];if(g.mode!=='soul'||g.winner!==null||!card)return false;
- s.hand.splice(index,1);s.energy+=card.soul??1;s.banished++;note(g,label(p)+' sacrificed '+card.name+' for '+(card.soul??1)+' energy.');return true;
-}
-export function move(g:Game,p:0|1,from:number,to:number):boolean{
- const s=g.sides[p];if(g.mode!=='kingdom'||g.winner!==null||s.moved||from<0||to<0||from>2||to>2||Math.abs(from-to)!==1||!s.board[from]||s.board[to])return false;
- s.board[to]=s.board[from];s.board[from]=null;s.moved=true;note(g,label(p)+' shifted to '+['left','center','right'][to]+'.');return true;
-}
-function start(g:Game,p:0|1){
- const s=g.sides[p];s.shield=0;s.moved=false;s.energy=g.mode==='soul'?s.energy+1:Math.min(6,g.round+2);
- if(g.mode==='pact'&&s.corruption>=6){s.hp-=2;note(g,label(p)+' suffered corruption backlash.');check(g)}
- if(g.winner===null)draw(g,p,2);
-}
-function attack(g:Game,p:0|1){
- if(g.mode!=='pact'||g.winner!==null)return;
- const s=g.sides[p],e=g.sides[p===0?1:0];
- for(let l=0;l<3;l++){const u=s.board[l];if(!u)continue;const target=e.board[l];if(target){target.hp-=u.atk;if(target.hp<=0)e.board[l]=null}else damage(e,u.atk);note(g,label(p)+' '+u.name+' attacked for '+u.atk+'.');check(g);if(g.winner!==null)return}
-}
-function resolveKingdom(g:Game){
- const [a,b]=g.sides;
- const atk=(s:Side,i:number)=>(s.board[i]?.atk??0)+[-1,1].filter(d=>s.board[i+d]?.name==='Shieldbearer').length;
- const aa=a.board.map((_,i)=>atk(a,i)),bb=b.board.map((_,i)=>atk(b,i));
- for(let i=0;i<3;i++){if(a.board[i]&&b.board[i]){a.board[i]!.hp-=bb[i];b.board[i]!.hp-=aa[i];if(a.board[i]!.hp<=0)a.board[i]=null;if(b.board[i]!.hp<=0)b.board[i]=null}}
- let x=0,y=0;for(let i=0;i<3;i++){if(a.board[i]&&!b.board[i])x++;if(b.board[i]&&!a.board[i])y++}a.score+=x;b.score+=y;note(g,'Battle resolved: you +'+x+' VP, rival +'+y+' VP.');
- if(a.score>=7||b.score>=7||g.round>=15)g.winner=a.score===b.score?'draw':a.score>b.score?0:1;
-}
-function ai(g:Game){
- const s=g.sides[1],e=g.sides[0];
- for(let step=0;step<12&&g.winner===null;step++){
- let best:{i:number;l:number;v:number}|null=null;
- s.hand.forEach((card,i)=>{for(let l=0;l<3;l++){if(!canPlay(g,1,i,l)||s.corruption+(card.corruption??0)>=10)continue;
- let v=card.value;
- if(card.kind==='hit')v=card.value+(card.value>=e.hp+e.shield?30:0);
- if(card.kind==='guard')v=s.shield>=4?-2:card.value*.7;
- if(card.kind==='heal')v=g.mode==='kingdom'?Math.min(card.value,Math.max(0,6-s.board[l]!.hp)):Math.min(24-s.hp,card.value);
- if(card.kind==='unit')v=card.value+(card.hp??0)*.6+(e.board[l]?g.mode==='kingdom'?1:-2:3)+(g.mode==='kingdom'&&l===1?1:0);
- if(card.kind==='cleanse')v=s.corruption>=6?12:s.corruption>=3?5:0;
- if(card.kind==='curse')v=e.corruption+card.value>=10?40:3;
- if(card.kind==='blast')v=card.value+(e.board[l]!.hp<=card.value?5:0);
- if(card.kind==='rally')v=s.board.filter(Boolean).length*2;
- if(card.kind==='draw')v=s.hand.length<5&&s.deck.length>=2?4:0;
- v-=(card.corruption??0)*(s.corruption>=5?1.8:.4);v-=card.cost*.15;
- if(v>0&&(!best||v>best.v))best={i,l,v};
- }});
- const choice=best as {i:number;l:number;v:number}|null;
- if(choice){play(g,1,choice.i,choice.l);continue}
- if(g.mode==='soul'&&s.hand.length>=2&&s.hand.some(c=>c.cost>s.energy)){let i=s.hand.findIndex(c=>c.cost>=4);if(i<0)i=s.hand.length-1;sacrifice(g,1,i);continue}break;
+const laneOk=(l:number|undefined):l is number=>Number.isInteger(l)&&l!>=0&&l!<5;
+export function canAct(g:Game,p:Player,a:Action):boolean{
+ if(g.winner!==null||g.turn!==p)return false;const s=g.sides[p],e=g.sides[foe(p)];if(a.type==='end')return true;if(s.ap<=0)return false;
+ switch(a.type){
+ case 'gather':return s.affinities.includes(a.resource);
+ case 'draw':return s.hand.length<maxHand&&s.deck.length>0;
+ case 'level':return s.level<3&&s.xp>=nextLevelXP(s);
+ case 'discard':return s.hand.some(c=>c.uid===a.uid);
+ case 'recover':return s.hp>2&&s.hand.length<maxHand&&s.grave.some(c=>c.uid===a.uid);
+ case 'play':{const inst=s.hand.find(c=>c.uid===a.uid);if(!inst)return false;const c=catalog[inst.id];if(s.pool[c.resource]<scaled(c,s.level).cost)return false;
+ if(c.type==='creature')return laneOk(a.lane)&&!s.board[a.lane];
+ switch(c.target){case 'enemy':return laneOk(a.lane)&&!!e.board[a.lane];case 'ally':return laneOk(a.lane)&&!!s.board[a.lane];case 'move':return laneOk(a.lane)&&laneOk(a.to)&&Math.abs(a.lane-a.to)===1&&!!s.board[a.lane]&&!s.board[a.to];case 'grave':return s.grave.some(i=>i.uid===a.graveUid);default:return true}
  }
- if(g.mode==='kingdom'&&!s.moved){for(let i=0;i<3;i++){if(!s.board[i]||!e.board[i])continue;const to=[i-1,i+1].find(j=>j>=0&&j<3&&!s.board[j]&&!e.board[j]);if(to!==undefined){move(g,1,i,to);break}}}
+ }
 }
-export function endTurn(g:Game){
- if(g.winner!==null)return;attack(g,0);if(g.winner!==null)return;
- if(g.round>1)start(g,1);if(g.winner!==null)return;ai(g);attack(g,1);if(g.winner!==null)return;
- if(g.mode==='kingdom')resolveKingdom(g);if(g.winner!==null)return;
- g.round++;start(g,0);if(g.winner===null)note(g,'Round '+g.round+' — your turn.');
+function attack(g:Game,p:Player){const s=g.sides[p],e=g.sides[foe(p)];
+ for(let l=0;l<5;l++){const u=s.board[l];if(!u)continue;const c=catalog[u.card.id];if(u.fresh){u.fresh=false;if(c.trait!=='charge'){u.frozen=false;continue}}
+ if(u.frozen){u.frozen=false;continue}
+ if(c.trait==='income'){s.pool[c.resource]++;continue}
+ if(c.trait==='regen')u.hp=Math.min(u.maxHp,u.hp+2);
+ let n=u.attack+[-1,1].filter(i=>s.board[l+i]&&catalog[s.board[l+i]!.card.id].trait==='adjacent').length;
+ if(c.trait==='berserk'&&u.hp<=u.maxHp/2)n+=2;if(n<=0)continue;
+ let dealt:number;if(e.board[l]&&c.trait!=='pierce'){dealt=hurtUnit(g,foe(p),l,n);const target=e.board[l];if(target&&dealt>0){if(c.trait==='poison')target.poison=2;if(c.trait==='freeze')target.frozen=true}}
+ else {dealt=hurtHero(g,foe(p),n);if(c.trait==='thief'&&e.pool.Gold>0){e.pool.Gold--;s.pool.Gold++}}
+ if(c.trait==='lifesteal')heal(s,Math.min(3,dealt));if(c.trait==='growth'&&s.board[l]===u){u.attack++;u.hp++;u.maxHp++}
+ log(g,c.name+' attacks for '+n+'.');check(g);if(g.winner!==null)return;
+ }}
+export function act(g:Game,p:Player,a:Action):boolean{
+ if(!canAct(g,p,a))return false;const s=g.sides[p],e=g.sides[foe(p)];
+ if(a.type==='end'){attack(g,p);if(g.winner!==null)return true;if(p===1){if(g.round>=35){g.winner=s.hp===e.hp?'draw':s.hp>e.hp?1:0;return true}g.round++}start(g,foe(p));return true}
+ s.ap--;s.xp++;
+ if(a.type==='gather'){s.pool[a.resource]+=2;log(g,name(p)+' gathered '+a.resource+'.')}
+ if(a.type==='draw')draw(g,p,1);
+ if(a.type==='level'){s.level++;log(g,name(p)+' reached level '+s.level+'. More actions next turn.')}
+ if(a.type==='discard'){const i=s.hand.findIndex(x=>x.uid===a.uid),c=s.hand.splice(i,1)[0];s.grave.push(c);s.pool[catalog[c.id].resource]+=2;log(g,name(p)+' exchanged '+catalog[c.id].name+' for resources.')}
+ if(a.type==='recover'){const i=s.grave.findIndex(x=>x.uid===a.uid);s.hand.push(s.grave.splice(i,1)[0]);hurtHero(g,p,2);log(g,name(p)+' recovered a card for 2 HP.')}
+ if(a.type==='play'){
+ const i=s.hand.findIndex(x=>x.uid===a.uid),inst=s.hand.splice(i,1)[0],c=catalog[inst.id],v=scaled(c,s.level),l=a.lane??0;s.pool[c.resource]-=v.cost;log(g,name(p)+' played '+c.name+'.');
+ if(c.type==='creature')s.board[l]={card:inst,attack:v.attack,hp:v.hp,maxHp:v.hp,ward:c.trait==='ward',fresh:true,poison:0,frozen:false};
+ else {
+ s.grave.push(inst);
+ const u=s.board[l];
+ switch(c.effect){
+ case 'damage':hurtUnit(g,foe(p),l,v.power);break;
+ case 'heroDamage':hurtHero(g,foe(p),v.power);break;
+ case 'heal':heal(s,v.power);break;
+ case 'mend':if(u)u.hp=Math.min(u.maxHp,u.hp+v.power);break;
+ case 'buff':if(u)u.attack+=v.power;break;
+ case 'sweep':for(let j=0;j<5;j++)hurtUnit(g,foe(p),j,v.power);break;
+ case 'freeze':e.board[l]!.frozen=true;break;
+ case 'destroy':destroy(g,foe(p),l);break;
+ case 'move':s.board[a.to!]=u;s.board[l]=null;break;
+ case 'draw':draw(g,p,v.power);break;
+ case 'recover':{const k=s.grave.findIndex(x=>x.uid===a.graveUid);if(k>=0)s.hand.push(s.grave.splice(k,1)[0]);break}
+ case 'drain':heal(s,hurtHero(g,foe(p),v.power));break;
+ case 'cleanse':if(u){u.poison=0;u.frozen=false;u.hp=Math.min(u.maxHp,u.hp+v.power)}break;
+ case 'resource':s.pool[c.resource]+=v.power;break;
+ case 'sacrifice':destroy(g,p,l);s.pool[c.resource]+=v.power;break;
+ case 'ward':if(u)u.ward=true;break;
+ case 'weaken':e.board[l]!.attack=Math.max(0,e.board[l]!.attack-v.power);break;
+ }
+ }
+ }check(g);return true
 }
+export function legalActions(g:Game,p:Player):Action[]{const s=g.sides[p],a:Action[]=[{type:'end'},{type:'level'},{type:'draw'},...s.affinities.map(resource=>({type:'gather' as const,resource})),...s.grave.map(c=>({type:'recover' as const,uid:c.uid}))];
+ for(const inst of s.hand){const c=catalog[inst.id];a.push({type:'discard',uid:inst.uid});if(c.type==='creature'||c.target==='enemy'||c.target==='ally'){for(let lane=0;lane<5;lane++)a.push({type:'play',uid:inst.uid,lane})}else if(c.target==='move'){for(let lane=0;lane<5;lane++)for(const to of [lane-1,lane+1])a.push({type:'play',uid:inst.uid,lane,to})}else if(c.target==='grave'){for(const i of s.grave)a.push({type:'play',uid:inst.uid,graveUid:i.uid})}else a.push({type:'play',uid:inst.uid})}
+ return a.filter(x=>canAct(g,p,x))}
+function score(g:Game,p:Player,a:Action):number{const s=g.sides[p],e=g.sides[foe(p)];
+ if(a.type==='end')return -20;if(a.type==='level')return 9;if(a.type==='draw')return s.hand.length<3?4:1;
+ if(a.type==='gather')return s.hand.some(i=>catalog[i.id].resource===a.resource&&scaled(catalog[i.id],s.level).cost>s.pool[a.resource])?3:.1;
+ if(a.type==='recover')return s.hand.length<2&&s.hp>8?2:-2;
+ if(a.type==='discard')return s.hand.length>=5&&s.pool[catalog[s.hand.find(i=>i.uid===a.uid)!.id].resource]<3?2:-2;
+ const c=catalog[s.hand.find(i=>i.uid===a.uid)!.id],v=scaled(c,s.level),l=a.lane??0,u=s.board[l],t=e.board[l];let n=0;
+ if(c.type==='creature')return 3+v.attack*.6+v.hp*.25+(t?Math.min(v.hp,t.attack)*.3:2)+(c.trait==='charge'?1:0)-(v.cost*.15)+(c.trait==='income'?1:0);
+ switch(c.effect){
+ case 'damage':n=Math.min(t!.hp,v.power)+(t!.hp<=v.power?4:0)-(t!.ward?2:0);break;
+ case 'heroDamage':case 'drain':n=v.power+(e.hp<=v.power?40:0)+(c.effect==='drain'?Math.min(30-s.hp,v.power):0);break;
+ case 'heal':n=Math.min(30-s.hp,v.power)*(s.hp<12?1.6:.7);break;
+ case 'mend':case 'cleanse':n=Math.min(u!.maxHp-u!.hp,v.power)+(u!.frozen||u!.poison?2:0);break;
+ case 'buff':n=v.power*1.7;break;
+ case 'sweep':n=e.board.reduce((sum,b)=>sum+(b?Math.min(v.power,b.hp)+(b.hp<=v.power?3:0):0),0);break;
+ case 'freeze':n=t!.frozen?0:t!.attack*.9;break;
+ case 'destroy':n=t!.attack+t!.hp*.5;break;
+ case 'move':n=e.board[l]&&!e.board[a.to!]?3:0;break;
+ case 'draw':n=Math.min(maxHand-s.hand.length+1,s.deck.length,v.power)*2;break;
+ case 'recover':n=s.hand.length<=3?3:0;break;
+ case 'resource':n=2;break;
+ case 'sacrifice':n=u!.attack<=1?2:-3;break;
+ case 'ward':n=u!.ward?0:Math.min(5,e.board[l]?.attack??1);break;
+ case 'weaken':n=Math.min(t!.attack,v.power)*1.4;break;
+ }return n-v.cost*.15
+}
+export function aiTurn(g:Game,p:Player=1){for(let i=0;i<4&&g.turn===p&&g.winner===null&&g.sides[p].ap>0;i++){const a=legalActions(g,p).filter(a=>a.type!=='end').sort((a,b)=>score(g,p,b)-score(g,p,a))[0];if(!a||score(g,p,a)<0)break;act(g,p,a)}if(g.turn===p&&g.winner===null)act(g,p,{type:'end'})}

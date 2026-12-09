@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
-import {newGame,play,sacrifice,move,endTurn,pools} from './rules';
-const soul=newGame('soul');soul.sides[0].hand=[pools.soul[0],pools.soul[3]];assert.equal(play(soul,0,0),false);assert.equal(sacrifice(soul,0,1),true);assert.equal(soul.sides[0].energy,4);assert.equal(soul.sides[0].banished,1);assert.equal(play(soul,0,0),true);assert.equal(soul.sides[1].hp,18);
-const pact=newGame('pact');pact.sides[0].corruption=8;pact.sides[0].hand=[pools.pact[0]];play(pact,0,0);assert.equal(pact.winner,1);assert.equal(pact.sides[1].hp,24);
-const k=newGame('kingdom');k.sides[0].board[1]={name:'Test',atk:3,hp:5};assert(move(k,0,1,0));assert(!move(k,0,0,1));k.sides[1].hand=[];endTurn(k);assert.equal(k.sides[0].score,1);
-for(const mode of ['soul','kingdom','pact'] as const){for(let n=0;n<30;n++){const g=newGame(mode);for(let round=0;round<80&&g.winner===null;round++){for(let i=0;i<12&&g.winner===null;i++){let done=false;for(let j=0;j<g.sides[0].hand.length&&!done;j++)for(let l=0;l<3&&!done;l++)done=play(g,0,j,l);if(!done){if(mode==='soul'&&g.sides[0].hand.length>1)sacrifice(g,0,0);else break}}endTurn(g)}assert.notEqual(g.winner,null,mode+' must terminate');assert(g.sides.every(s=>s.energy>=0&&s.hand.length<=9))}}
-console.log('Rules smoke tests passed');
+import {cards,catalog,resources,starters,validDeck} from './cards';
+import {newGame,act,canAct,aiTurn,legalActions,scaled} from './rules';
+assert.equal(cards.length,75);assert.equal(new Set(cards.map(c=>c.id)).size,75);for(const r of resources)assert.equal(cards.filter(c=>c.resource===r).length,15);
+for(const ids of Object.values(starters))assert(validDeck(ids));assert(!validDeck(Array(24).fill(cards[0].id)));
+const g=newGame();assert.equal(g.sides[0].hand.length,4);assert.equal(g.sides[0].board.length,5);assert.equal(g.sides[0].ap,1);assert(!canAct(g,1,{type:'end'}));
+const s=g.sides[0],inst=s.hand[0];assert(act(g,0,{type:'discard',uid:inst.uid}));assert.equal(s.grave[0].uid,inst.uid);assert.equal(s.ap,0);assert(!act(g,0,{type:'draw'}));act(g,0,{type:'end'});aiTurn(g);assert.equal(g.turn,0);assert.equal(s.hand.length,4);
+s.xp=3;assert(act(g,0,{type:'level'}));assert.equal(s.level,2);assert.equal(s.ap,0);
+assert.equal(scaled(cards[0],3).attack,cards[0].attack+2);
+for(let k=0;k<90;k++){const decks=Object.values(starters);const m=newGame(decks[k%3],decks[(k+1)%3]);for(let t=0;t<75&&m.winner===null;t++){const p=m.turn;for(const a of legalActions(m,p))assert(canAct(m,p,a));aiTurn(m,p);for(const side of m.sides){assert(side.hand.length<=6);assert(side.board.length===5);assert(side.ap>=0);assert(Object.values(side.pool).every(v=>v>=0));const all=[...side.deck,...side.hand,...side.grave,...side.board.filter(x=>x!==null).map(x=>x!.card)];assert.equal(all.length,24);assert.equal(new Set(all.map(x=>x.uid)).size,24);for(const i of all)assert(catalog[i.id])}}assert.notEqual(m.winner,null)}
+console.log('75 cards, deck constraints, action rules and 90 simulated duels passed.');

@@ -1,58 +1,54 @@
 import {render} from 'preact';
 import {useEffect,useRef,useState} from 'preact/hooks';
 import * as ex from 'excalibur';
-import {modes,newGame,canPlay,play,sacrifice,move,endTurn} from './rules';
-import type {Mode,Game} from './rules';
+import {cards,catalog,colors,resources,starters,validDeck} from './cards';
+import type {Card,Resource} from './cards';
+import {act,aiTurn,canAct,newGame,nextLevelXP,scaled} from './rules';
+import type {Action,Game,Side,Unit} from './rules';
 import './style.css';
-const lanes=['LEFT','CENTER','RIGHT'];
-function Arena({game,lane}:{game:Game;lane:number}){
- const host=useRef<HTMLDivElement>(null),canvas=useRef<HTMLCanvasElement>(null),state=useRef({game,lane}),graphic=useRef<ex.Canvas|null>(null);
- const [failed,setFailed]=useState(false);
- state.current={game,lane};
- useEffect(()=>{if(!canvas.current||!host.current)return;let engine:ex.Engine|undefined;let cancelled=false;
- try{
- engine=new ex.Engine({canvasElement:canvas.current,width:720,height:300,displayMode:ex.DisplayMode.FitContainer,backgroundColor:ex.Color.fromHex('#151924'),suppressPlayButton:true,suppressConsoleBootMessage:true});
- const raster=new ex.Canvas({width:720,height:300,cache:true,draw:ctx=>{
- const {game:g,lane:selected}=state.current;const [a,b]=g.sides;
- const bg=ctx.createLinearGradient(0,0,0,300);bg.addColorStop(0,'#291c30');bg.addColorStop(.5,'#141b26');bg.addColorStop(1,'#142d32');ctx.fillStyle=bg;ctx.fillRect(0,0,720,300);
- const txt=(s:string,x:number,y:number,size:number,color='#e8e4dc')=>{ctx.fillStyle=color;ctx.font='600 '+size+'px system-ui';ctx.textAlign='center';ctx.fillText(s,x,y)};
- if(g.mode==='soul'){
- for(const [p,s] of [b,a].entries()){const x=p===0?190:530;ctx.fillStyle=p===0?'#47283d':'#24474a';ctx.beginPath();ctx.arc(x,139,72,0,Math.PI*2);ctx.fill();ctx.strokeStyle=p===0?'#e48b9d':'#7bd1b9';ctx.lineWidth=2;ctx.stroke();txt(p===0?'RIVAL':'YOU',x,83,14);txt(String(s.hp)+' HP',x,145,32);txt('Block '+s.shield,x,174,16);txt('Energy '+s.energy+'  •  Deck '+s.deck.length,x,246,16);txt('Banished '+s.banished,x,269,14,'#b1b6c0')}
- txt('SOUL DUEL',360,35,16,'#c0a6e0');txt('VS',360,147,22,'#a2a8b3');return;
- }
- for(let i=0;i<3;i++){
- const x=12+i*236;ctx.fillStyle=i===selected?'#34424b':'#ffffff09';ctx.fillRect(x,12,224,276);ctx.strokeStyle=i===selected?'#e6c07c':'#ffffff24';ctx.lineWidth=2;ctx.strokeRect(x,12,224,276);
- txt(lanes[i],x+112,31,13,'#bac0ce');
- for(const p of [1,0] as const){const s=g.sides[p],u=s.board[i],y=p===1?44:166;ctx.fillStyle=p===1?'#512c41':'#25494b';ctx.fillRect(x+12,y,200,100);ctx.strokeStyle=p===1?'#99546c':'#477f79';ctx.strokeRect(x+12,y,200,100);
- txt(u?u.name:'Empty',x+112,y+39,17,u?'#f5e9d8':'#99a3af');if(u)txt('ATK '+u.atk+'    HP '+u.hp,x+112,y+70,18);}
- txt(g.mode==='kingdom'?(a.board[i]&&b.board[i]?'CONTESTED':a.board[i]?'YOUR CONTROL':b.board[i]?'RIVAL CONTROL':'NEUTRAL'):'SUMMON SLOT',x+112,158,10,'#d3bd91');
- }
- }});graphic.current=raster;
- const actor=new ex.ScreenElement({pos:ex.vec(0,0),anchor:ex.vec(0,0)});actor.graphics.use(raster);engine.add(actor);
- engine.start().catch(()=>{if(!cancelled)setFailed(true)});
- }catch{setFailed(true)}
- return()=>{cancelled=true;graphic.current=null;engine?.stop()};
- },[]);
- useEffect(()=>{graphic.current?.flagDirty()},[game,lane]);
- return <div class="arena" ref={host}><canvas ref={canvas} aria-label="Battlefield"/>{failed&&<div class="fallback">{game.mode==='soul'?'Soul duel':lanes.map((n,i)=><div key={n}>{n}: {game.sides[0].board[i]?.name??'Empty'} vs {game.sides[1].board[i]?.name??'Empty'}</div>)}</div>}</div>
+function CardView({card,level=1,selected=false,count,onClick}:{card:Card;level?:number;selected?:boolean;count?:number;onClick:()=>void}){
+ const v=scaled(card,level);return <button class={'card '+(selected?'selected':'')} style={{'--affinity':colors[card.resource]}} onClick={onClick}><div class="card-top"><b class="cost">{v.cost}</b><span>{card.resource}</span>{count!==undefined&&<span>×{count}</span>}</div><div class="card-art">{card.type==='spell'?'✦':{Gold:'♜',Mana:'✧',Nature:'❧',Light:'☀',Dark:'☾'}[card.resource]}</div><strong>{card.name}</strong><small>{card.description}</small>{card.type==='creature'&&<div class="numbers"><span>⚔ {v.attack}</span><span>♥ {v.hp}</span></div>}{level>1&&<small>Lv {level} · {card.type==='spell'&&v.power>0?'Power '+v.power:'Scaled'}</small>}</button>
 }
+function Arena({game,selected,onLane}:{game:Game;selected:number;onLane:(lane:number)=>void}){
+ const canvas=useRef<HTMLCanvasElement>(null),graphic=useRef<ex.Canvas|null>(null),state=useRef({game,selected}),[failed,setFailed]=useState(false);
+ state.current={game,selected};
+ useEffect(()=>{if(!canvas.current)return;let engine:ex.Engine|undefined;let cancelled=false;
+ try{engine=new ex.Engine({canvasElement:canvas.current,width:900,height:320,displayMode:ex.DisplayMode.FitContainer,backgroundColor:ex.Color.fromHex('#151924'),suppressPlayButton:true,suppressConsoleBootMessage:true});
+ const raster=new ex.Canvas({width:900,height:320,cache:true,draw:ctx=>{
+ const {game:g,selected:l}=state.current;const bg=ctx.createLinearGradient(0,0,0,320);bg.addColorStop(0,'#392235');bg.addColorStop(.5,'#17202b');bg.addColorStop(1,'#203a39');ctx.fillStyle=bg;ctx.fillRect(0,0,900,320);
+ const txt=(text:string,x:number,y:number,size:number,color='#eee8dc')=>{ctx.font='600 '+size+'px system-ui';ctx.fillStyle=color;ctx.textAlign='center';ctx.fillText(text,x,y)};
+ for(let i=0;i<5;i++){const x=8+i*178;ctx.strokeStyle=l===i?'#f0c37e':'#ffffff26';ctx.lineWidth=l===i?3:1;ctx.strokeRect(x,8,172,304);
+ for(const p of [1,0] as const){const y=p===1?17:184,u=g.sides[p].board[i];const c=u?catalog[u.card.id]:null;ctx.fillStyle=p===1?'#512f40':'#294f4e';ctx.fillRect(x+6,y,160,119);ctx.strokeStyle=c?colors[c.resource]:'#6c7682';ctx.lineWidth=2;ctx.strokeRect(x+6,y,160,119);
+ if(u&&c){txt(c.type==='spell'?'✦':{Gold:'♜',Mana:'✧',Nature:'❧',Light:'☀',Dark:'☾'}[c.resource],x+86,y+34,30,colors[c.resource]);txt(c.name,x+86,y+57,14);txt('ATK '+u.attack+'  HP '+u.hp,x+86,y+83,17);txt([u.fresh?'NEW':'',u.ward?'WARD':'',u.frozen?'FROZEN':'',u.poison?'POISON':''].filter(Boolean).join(' · '),x+86,y+104,10,'#d5ba9c')}else txt('Empty',x+86,y+65,15,'#a1aab3')}
+ txt('LANE '+(i+1),x+86,160,12,'#d7bd90');
+ }
+ }});graphic.current=raster;const actor=new ex.ScreenElement({pos:ex.vec(0,0),anchor:ex.vec(0,0)});actor.graphics.use(raster);engine.add(actor);engine.start().catch(()=>{if(!cancelled)setFailed(true)});
+ }catch{setFailed(true)}return()=>{cancelled=true;graphic.current=null;engine?.stop()};
+ },[]);
+ useEffect(()=>{graphic.current?.flagDirty()},[game,selected]);
+ const unitLabel=(u:Unit|null)=>u?catalog[u.card.id].name+' '+u.attack+'/'+u.hp:'Empty';
+ return <div class="arena"><canvas ref={canvas} aria-label="Five lane battlefield"/>{failed&&<div class="fallback">{game.sides[1].board.map((u,i)=><div key={i}>{unitLabel(u)}<hr/>{unitLabel(game.sides[0].board[i])}</div>)}</div>}<div class="lane-overlay">{Array.from({length:5},(_,i)=><button key={i} aria-label={'Select lane '+(i+1)+': '+unitLabel(game.sides[0].board[i])+' versus '+unitLabel(game.sides[1].board[i])} onClick={()=>onLane(i)}/>)}</div></div>
+}
+function Stats({side,rival=false}:{side:Side;rival?:boolean}){return <div class={'stats '+(rival?'rival':'')}><div class="stat-title"><strong>{rival?'RIVAL':'YOU'}</strong><b>{side.hp} HP</b><span>LV {side.level} · {side.ap} AP</span></div><div class="pool">{side.affinities.map(r=><span key={r} style={{color:colors[r]}}>● {r} <b>{side.pool[r]}</b></span>)}</div><small>Deck {side.deck.length} · Hand {side.hand.length}/6 · Grave {side.grave.length} · XP {side.xp}{side.level<3?'/'+nextLevelXP(side):''}</small></div>}
 function App(){
- const [game,setGame]=useState<Game|null>(null),[lane,setLane]=useState(1),[selected,setSelected]=useState<number|null>(null),[moving,setMoving]=useState(false),[showRules,setShowRules]=useState(false);
- const start=(m:Mode)=>{setGame(newGame(m));setLane(1);setSelected(null);setMoving(false);setShowRules(false)};
- const update=(fn:(g:Game)=>void)=>{if(!game)return;const next=structuredClone(game);fn(next);setGame(next);setSelected(null)};
- if(!game)return <main class="lobby"><header><span class="eyebrow">VANGUARD / EXPERIMENT 01</span><h1>Card Lab</h1><p>Three worlds. Three ways to win. Choose a prototype.</p></header><section class="modes">{(Object.keys(modes) as Mode[]).map((m,i)=><button class={'mode '+m} key={m} onClick={()=>start(m)}><span class="eyebrow">0{i+1} / {modes[m].tag}</span><span class="symbol">{['◈','♜','✦'][i]}</span><h2>{modes[m].name}</h2><p>{modes[m].description}</p><span class="launch">Play vs computer →</span></button>)}</section><footer>Offline • No account • Experimental balance</footer></main>;
- const [a,b]=game.sides;const mode=modes[game.mode];const card=selected===null?undefined:a.hand[selected];
- const chooseLane=(i:number)=>{if(moving){update(g=>{move(g,0,lane,i)});setMoving(false)}setLane(i)};
- const stat=(s:typeof a)=>game.mode==='kingdom'?s.score+' / 7 VP':s.hp+' HP · '+s.shield+' block';
- return <main class={'match '+game.mode}><nav><button onClick={()=>setGame(null)}>‹ Modes</button><strong>{mode.name}</strong><span>R{game.round}</span><button onClick={()=>setShowRules(!showRules)}>Rules</button><button onClick={()=>start(game.mode)}>Restart</button></nav>
- {showRules&&<section class="rules"><b>{mode.goal}</b><p>{mode.rules}</p></section>}
- <div class="stats"><div><span>YOU</span><b>{stat(a)}</b><small>Energy {a.energy} · Deck {a.deck.length}{game.mode==='pact'?' · Corruption '+a.corruption+'/10':game.mode==='soul'?' · Burned '+a.banished:''}</small></div><div class="rival"><span>RIVAL</span><b>{stat(b)}</b><small>Energy {b.energy} · Deck {b.deck.length} · Hand {b.hand.length}{game.mode==='pact'?' · Corruption '+b.corruption+'/10':game.mode==='soul'?' · Burned '+b.banished:''}</small></div></div>
- <div class="workspace"><div class="field"><Arena game={game} lane={lane}/>{game.mode!=='soul'&&<div class="lanes">{lanes.map((n,i)=><button key={n} class={lane===i?'active':''} disabled={game.winner!==null||(moving&&(Math.abs(i-lane)!==1||!!a.board[i]))} onClick={()=>chooseLane(i)}>{moving?'Move to ':''}{n}</button>)}</div>}
- <div class="actions"><span>{moving?'Choose an adjacent empty lane':card?card.name+' · '+card.text:'Select a card from your hand.'}</span>{game.mode==='kingdom'&&<button disabled={game.winner!==null||!a.board[lane]||a.moved} onClick={()=>{setMoving(!moving);setSelected(null)}}>{moving?'Cancel move':'Move unit'}</button>}<button class="primary" disabled={game.winner!==null} onClick={()=>{setMoving(false);update(endTurn)}}>End turn →</button></div>
- <div class="log" aria-live="polite">{game.log.slice(0,4).map((l,i)=><div key={i}>{l}</div>)}</div></div>
- <section class="hand"><div class="handhead"><span>YOUR HAND · {a.hand.length}</span><span>{a.energy} ENERGY</span></div><div class="cards">{a.hand.map((c,i)=><button key={i} disabled={game.winner!==null} class={'card '+(i===selected?'selected ':'')+(c.cost>a.energy?'expensive':'')} onClick={()=>{setSelected(i);setMoving(false)}}><div class="cardtop"><span class="cost">{c.cost}</span><span>{c.kind.toUpperCase()}</span></div><div class="sigil">{{hit:'✦',guard:'⬡',heal:'✚',draw:'▤',unit:'♜',blast:'✧',cleanse:'◉',curse:'☾',rally:'⚑'}[c.kind]}</div><b>{c.name}</b><small>{c.text}</small>{game.mode==='soul'&&<em>Burn: +{c.soul} energy</em>}</button>)}</div>
- <div class="cardactions"><button class="primary" disabled={selected===null||!canPlay(game,0,selected,lane)} onClick={()=>update(g=>{if(selected!==null)play(g,0,selected,lane)})}>Play {card?'· '+card.cost+' energy':''}</button>{game.mode==='soul'&&<button class="burn" disabled={!card||game.winner!==null} onClick={()=>update(g=>{if(selected!==null)sacrifice(g,0,selected)})}>Sacrifice {card?'· +'+card.soul:''}</button>}</div></section></div>
- {game.winner!==null&&<div class="overlay"><section><span class="eyebrow">MATCH COMPLETE</span><h1>{game.winner==='draw'?'Draw':game.winner===0?'Victory':'Defeat'}</h1><p>{mode.name} · {game.round} rounds</p><p>{stat(a)} / {stat(b)}</p><button class="primary" onClick={()=>start(game.mode)}>Play again</button><button onClick={()=>setGame(null)}>Other modes</button></section></div>}
- </main>
+ const [screen,setScreen]=useState<'home'|'builder'|'match'>('home'),[deck,setDeck]=useState<string[]>(()=>{try{const d=JSON.parse(localStorage.getItem('vanguard-deck-v2')||'null');if(Array.isArray(d)&&validDeck(d))return d}catch{}return [...starters.Crown]}),[filter,setFilter]=useState<Resource|'All'>('All'),[query,setQuery]=useState(''),[game,setGame]=useState<Game|null>(null),[sel,setSel]=useState<number|null>(null),[lane,setLane]=useState(2),[to,setTo]=useState<number|undefined>(undefined),[grave,setGrave]=useState<number|null>(null),[showGrave,setShowGrave]=useState(false),[showRules,setShowRules]=useState(false),[opponent,setOpponent]=useState('Nightfall');
+ const start=()=>{if(!validDeck(deck))return;setGame(newGame(deck,starters[opponent]));setScreen('match');setSel(null);setLane(2);setTo(undefined);setGrave(null);setShowGrave(false);setShowRules(false)};
+ const save=(d:string[])=>{setDeck(d);if(validDeck(d))try{localStorage.setItem('vanguard-deck-v2',JSON.stringify(d))}catch{}};
+ const counts=deck.reduce<Record<string,number>>((a,id)=>(a[id]=(a[id]??0)+1,a),{}),affinities=new Set(deck.map(id=>catalog[id].resource));
+ const add=(id:string)=>{if(deck.length>=24||(counts[id]??0)>=2||(!affinities.has(catalog[id].resource)&&affinities.size>=3))return;save([...deck,id])};
+ const remove=(id:string)=>{const i=deck.indexOf(id);if(i>=0)save(deck.filter((_,j)=>j!==i))};
+ if(screen==='home')return <main class="home"><span class="eyebrow">VANGUARD · VERSION 0.2</span><h1>Vanguard</h1><p class="subtitle">A five-lane duel of strategy and magic.</p><div class="hero-panel"><div class="crest">♜</div><h2>Enter the battlefield</h2><p>75 cards · 5 resource families · 24-card decks</p><label>Opponent <select value={opponent} onChange={e=>setOpponent(e.currentTarget.value)}>{Object.keys(starters).map(k=><option key={k}>{k}</option>)}</select></label><button class="primary" disabled={!validDeck(deck)} onClick={start}>Play duel</button><button onClick={()=>setScreen('builder')}>Build deck · {deck.length}/24</button></div><p class="muted">Local AI · No account required · Experimental balance</p></main>;
+ if(screen==='builder')return <main class="builder"><nav><button onClick={()=>setScreen('home')}>‹ Home</button><strong>Deck builder</strong><span>{deck.length}/24 · {affinities.size}/3 resources</span><button class="primary" disabled={!validDeck(deck)} onClick={start}>Play</button></nav><div class="builder-controls">{Object.entries(starters).map(([k,d])=><button key={k} onClick={()=>save([...d])}>{k}</button>)}<button onClick={()=>save([])}>Clear deck</button><input placeholder="Search cards" value={query} onInput={e=>setQuery(e.currentTarget.value)}/></div><div class="filters">{(['All',...resources] as const).map(r=><button key={r} class={filter===r?'active':''} onClick={()=>setFilter(r)} style={{color:r==='All'?'inherit':colors[r]}}>{r}</button>)}</div><div class="build-grid"><section><h3>Collection · 75 cards</h3><p class="muted">Tap to add · Maximum 2 copies · 3 resources</p><div class="catalog">{cards.filter(c=>(filter==='All'||c.resource===filter)&&(c.name+' '+c.description).toLowerCase().includes(query.toLowerCase())).map(c=><CardView key={c.id} card={c} count={counts[c.id]??0} onClick={()=>add(c.id)}/>)}</div></section><aside><h3>Your deck · {deck.length}/24</h3><p class="muted">Tap a card to remove one copy.</p>{Object.entries(counts).map(([id,n])=><button key={id} class="deck-item" onClick={()=>remove(id)} style={{borderLeftColor:colors[catalog[id].resource]}}><span>{catalog[id].cost} · {catalog[id].name}</span><b>×{n} −</b></button>)}<p class="muted">{validDeck(deck)?'Deck saved locally. Ready to duel.':'Fill your deck with 24 cards.'}</p></aside></div></main>;
+ if(!game)return null;
+ const [s,e]=game.sides,inst=s.hand.find(i=>i.uid===sel),card=inst?catalog[inst.id]:null;
+ const action:Action|null=inst?{type:'play',uid:inst.uid,lane,to,graveUid:grave??undefined}:null;
+ const doAction=(a:Action)=>{const g=structuredClone(game);if(!act(g,0,a))return;if(a.type==='end'&&g.winner===null)aiTurn(g);setGame(g);setSel(null);setTo(undefined);setGrave(null)};
+ const chooseLane=(i:number)=>{if(card?.target==='move'&&s.board[lane]&&Math.abs(i-lane)===1&&!s.board[i]){setTo(i);return}setLane(i);setTo(undefined)};
+ const can=(a:Action)=>canAct(game,0,a);
+ return <main class="match"><nav><button onClick={()=>setScreen('home')}>‹ Home</button><strong>Vanguard</strong><span>Round {game.round}</span><button onClick={()=>setShowRules(!showRules)}>Rules</button><button onClick={start}>Restart</button></nav>
+ {showRules&&<section class="rules">30 HP · 4 starting cards · Draw 1 and gain 1 of each deck resource per turn. Spend 1 AP to play, gather 2 resources, discard for 2, draw, recover for 2 HP or level at 3/8 XP. Each spent AP earns 1 XP. Levels grant 1/2/3 AP next turn and scale newly played cards. Creatures attack their opposite lane at end of turn, or hit the hero if unblocked; newly summoned creatures wait one turn except Charge. Full hands skip draws. Empty deck draws inflict growing fatigue. Round 35 ends by higher HP.</section>}
+ <div class="match-grid"><section class="battle"><Stats side={e} rival/><Arena game={game} selected={lane} onLane={chooseLane}/><div class="lanes">{[0,1,2,3,4].map(i=><button key={i} class={lane===i?'active':to===i?'target':''} onClick={()=>chooseLane(i)}>{to===i?'To ':''}{i+1}</button>)}</div><Stats side={s}/><div class="log" aria-live="polite">{game.log.slice(0,4).map((l,i)=><div key={i}>{l}</div>)}</div></section><section class="controls"><div class="action-head"><b>{s.ap} ACTION{ s.ap===1?'':'S' } LEFT</b><button class="primary" disabled={!can({type:'end'})} onClick={()=>doAction({type:'end'})}>End turn →</button></div><div class="hand-label">HAND {s.hand.length}/6 · LEVEL {s.level}</div><div class="hand">{s.hand.map(i=><CardView key={i.uid} card={catalog[i.id]} level={s.level} selected={sel===i.uid} onClick={()=>{setSel(i.uid);setTo(undefined);setGrave(null);setShowGrave(catalog[i.id].target==='grave')}}/>)}</div><div class="selection">{card?card.name+' — '+(card.target==='move'?'Select occupied source and adjacent empty destination.':card.target==='grave'?'Choose a graveyard card.':card.type==='creature'?'Choose an empty friendly lane.':card.target==='enemy'?'Choose an enemy lane.':card.target==='ally'?'Choose a friendly lane.':card.description):'Select a card or use an action below.'}</div><div class="buttons"><button class="primary" disabled={!action||!can(action)} onClick={()=>action&&doAction(action)}>Play {card?'· '+scaled(card,s.level).cost+' '+card.resource:''}</button><button disabled={!inst||!can({type:'discard',uid:inst.uid})} onClick={()=>inst&&doAction({type:'discard',uid:inst.uid})}>Discard +2</button></div><div class="buttons wrap">{s.affinities.map(r=><button key={r} style={{color:colors[r]}} disabled={!can({type:'gather',resource:r})} onClick={()=>doAction({type:'gather',resource:r})}>+2 {r}</button>)}<button disabled={!can({type:'draw'})} onClick={()=>doAction({type:'draw'})}>Draw</button><button disabled={!can({type:'level'})} onClick={()=>doAction({type:'level'})}>Level up {s.level<3?'('+s.xp+'/'+nextLevelXP(s)+')':''}</button><button onClick={()=>setShowGrave(!showGrave)}>Grave ({s.grave.length})</button></div>
+ {showGrave&&<div class="grave"><strong>Graveyard</strong><div class="grave-list">{s.grave.map(i=><button key={i.uid} class={grave===i.uid?'active':''} onClick={()=>setGrave(i.uid)}>{catalog[i.id].name}</button>)}</div><button disabled={grave===null||!can({type:'recover',uid:grave})} onClick={()=>grave!==null&&doAction({type:'recover',uid:grave})}>Recover selected · 2 HP</button></div>}
+ </section></div>{game.winner!==null&&<div class="overlay"><section><span class="eyebrow">DUEL COMPLETE</span><h1>{game.winner==='draw'?'Draw':game.winner===0?'Victory':'Defeat'}</h1><p>Round {game.round} · {s.hp} HP vs {e.hp} HP</p><button class="primary" onClick={start}>Rematch</button><button onClick={()=>setScreen('builder')}>Edit deck</button><button onClick={()=>setScreen('home')}>Home</button></section></div>}</main>
 }
 render(<App/>,document.getElementById('app')!);
