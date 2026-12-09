@@ -3,7 +3,7 @@ import type {Resource,Card} from './cards';
 export type Player=0|1;
 export type Instance={id:string;uid:number;reborn:boolean};
 export type Unit={card:Instance;attack:number;hp:number;maxHp:number;ward:boolean;fresh:boolean;poison:number;frozen:boolean};
-export type Side={hp:number;level:number;xp:number;ap:number;pool:Record<Resource,number>;affinities:Resource[];deck:Instance[];hand:Instance[];grave:Instance[];board:(Unit|null)[];fatigue:number};
+export type Side={hp:number;level:number;xp:number;gathered:boolean;extraDrawn:boolean;discarded:boolean;recovered:boolean;recoveredUids:number[];pool:Record<Resource,number>;affinities:Resource[];deck:Instance[];hand:Instance[];grave:Instance[];board:(Unit|null)[];fatigue:number};
 export type Game={sides:[Side,Side];turn:Player;round:number;winner:Player|'draw'|null;log:string[]};
 export type Action={type:'play';uid:number;lane?:number;to?:number;graveUid?:number}|{type:'gather';resource:Resource}|{type:'discard';uid:number}|{type:'recover';uid:number}|{type:'draw'}|{type:'level'}|{type:'end'};
 const foe=(p:Player):Player=>p===0?1:0;
@@ -22,25 +22,25 @@ function destroy(g:Game,p:Player,l:number){const s=g.sides[p],u=s.board[l];if(!u
  if(c.trait==='deathburst'){if(g.sides[foe(p)].board[l])hurtUnit(g,foe(p),l,2);else hurtHero(g,foe(p),2)}
 }
 function hurtUnit(g:Game,p:Player,l:number,n:number){const u=g.sides[p].board[l];if(!u||n<=0)return 0;if(u.ward){u.ward=false;return 0}const d=catalog[u.card.id].trait==='armor'?Math.max(1,n-1):n;const dealt=Math.min(u.hp,d);u.hp-=d;if(u.hp<=0)destroy(g,p,l);return dealt}
-function start(g:Game,p:Player,opening=false){const s=g.sides[p];g.turn=p;s.ap=s.level;for(const r of s.affinities)s.pool[r]+=1;if(!opening)draw(g,p,1,true);if(g.winner!==null)return;
- for(let l=0;l<5;l++){const u=s.board[l];if(u?.poison){const n=u.poison;u.poison=0;hurtUnit(g,p,l,n);check(g);if(g.winner!==null)return}}log(g,name(p)+' — round '+g.round+', '+s.ap+' action(s).')}
+function start(g:Game,p:Player,opening=false){const s=g.sides[p];g.turn=p;s.gathered=false;s.extraDrawn=false;s.discarded=false;s.recovered=false;s.recoveredUids=[];for(const r of s.affinities)s.pool[r]+=1;if(!opening)draw(g,p,1,true);if(g.winner!==null)return;
+ for(let l=0;l<5;l++){const u=s.board[l];if(u?.poison){const n=u.poison;u.poison=0;hurtUnit(g,p,l,n);check(g);if(g.winner!==null)return}}log(g,name(p)+' — round '+g.round+'.')}
 export function newGame(ids:string[]=starters.Crown,enemy:string[]=starters.Nightfall,random=Math.random):Game{
  if(!validDeck(ids)||!validDeck(enemy))throw Error('Invalid deck');let uid=0;
- const side=(list:string[]):Side=>({hp:30,level:1,xp:0,ap:1,pool:Object.fromEntries(resources.map(r=>[r,0])) as Record<Resource,number>,affinities:resources.filter(r=>list.some(id=>catalog[id].resource===r)),deck:shuffle(list.map(id=>({id,uid:++uid,reborn:false})),random),hand:[],grave:[],board:Array(5).fill(null),fatigue:0});
+ const side=(list:string[]):Side=>({hp:30,level:1,xp:0,gathered:false,extraDrawn:false,discarded:false,recovered:false,recoveredUids:[],pool:Object.fromEntries(resources.map(r=>[r,0])) as Record<Resource,number>,affinities:resources.filter(r=>list.some(id=>catalog[id].resource===r)),deck:shuffle(list.map(id=>({id,uid:++uid,reborn:false})),random),hand:[],grave:[],board:Array(5).fill(null),fatigue:0});
  const g:Game={sides:[side(ids),side(enemy)],round:1,turn:0,winner:null,log:[]};draw(g,0,4);draw(g,1,4);for(const s of g.sides)for(const r of s.affinities)s.pool[r]=1;start(g,0,true);return g;
 }
 const laneOk=(l:number|undefined):l is number=>Number.isInteger(l)&&l!>=0&&l!<5;
 export function canAct(g:Game,p:Player,a:Action):boolean{
- if(g.winner!==null||g.turn!==p)return false;const s=g.sides[p],e=g.sides[foe(p)];if(a.type==='end')return true;if(s.ap<=0)return false;
+ if(g.winner!==null||g.turn!==p)return false;const s=g.sides[p],e=g.sides[foe(p)];if(a.type==='end')return true;
  switch(a.type){
- case 'gather':return s.affinities.includes(a.resource);
- case 'draw':return s.hand.length<maxHand&&s.deck.length>0;
+ case 'gather':return !s.gathered&&s.affinities.includes(a.resource);
+ case 'draw':return !s.extraDrawn&&s.hand.length<maxHand&&s.deck.length>0;
  case 'level':return s.level<3&&s.xp>=nextLevelXP(s);
- case 'discard':return s.hand.some(c=>c.uid===a.uid);
- case 'recover':return s.hp>2&&s.hand.length<maxHand&&s.grave.some(c=>c.uid===a.uid);
+ case 'discard':return !s.discarded&&s.hand.some(c=>c.uid===a.uid);
+ case 'recover':return !s.recovered&&s.hp>2&&s.hand.length<maxHand&&s.grave.some(c=>c.uid===a.uid&&!s.recoveredUids.includes(c.uid));
  case 'play':{const inst=s.hand.find(c=>c.uid===a.uid);if(!inst)return false;const c=catalog[inst.id];if(s.pool[c.resource]<scaled(c,s.level).cost)return false;
  if(c.type==='creature')return laneOk(a.lane)&&!s.board[a.lane];
- switch(c.target){case 'enemy':return laneOk(a.lane)&&!!e.board[a.lane];case 'ally':return laneOk(a.lane)&&!!s.board[a.lane];case 'move':return laneOk(a.lane)&&laneOk(a.to)&&Math.abs(a.lane-a.to)===1&&!!s.board[a.lane]&&!s.board[a.to];case 'grave':return s.grave.some(i=>i.uid===a.graveUid);default:return true}
+ switch(c.target){case 'enemy':return laneOk(a.lane)&&!!e.board[a.lane];case 'ally':return laneOk(a.lane)&&!!s.board[a.lane];case 'move':return laneOk(a.lane)&&laneOk(a.to)&&Math.abs(a.lane-a.to)===1&&!!s.board[a.lane]&&!s.board[a.to];case 'grave':return s.grave.some(i=>i.uid===a.graveUid&&!s.recoveredUids.includes(i.uid));default:return true}
  }
  }
 }
@@ -58,13 +58,12 @@ function attack(g:Game,p:Player){const s=g.sides[p],e=g.sides[foe(p)];
  }}
 export function act(g:Game,p:Player,a:Action):boolean{
  if(!canAct(g,p,a))return false;const s=g.sides[p],e=g.sides[foe(p)];
- if(a.type==='end'){attack(g,p);if(g.winner!==null)return true;if(p===1){if(g.round>=35){g.winner=s.hp===e.hp?'draw':s.hp>e.hp?1:0;return true}g.round++}start(g,foe(p));return true}
- s.ap--;s.xp++;
- if(a.type==='gather'){s.pool[a.resource]+=2;log(g,name(p)+' gathered '+a.resource+'.')}
- if(a.type==='draw')draw(g,p,1);
- if(a.type==='level'){s.level++;log(g,name(p)+' reached level '+s.level+'. More actions next turn.')}
- if(a.type==='discard'){const i=s.hand.findIndex(x=>x.uid===a.uid),c=s.hand.splice(i,1)[0];s.grave.push(c);s.pool[catalog[c.id].resource]+=2;log(g,name(p)+' exchanged '+catalog[c.id].name+' for resources.')}
- if(a.type==='recover'){const i=s.grave.findIndex(x=>x.uid===a.uid);s.hand.push(s.grave.splice(i,1)[0]);hurtHero(g,p,2);log(g,name(p)+' recovered a card for 2 HP.')}
+ if(a.type==='end'){s.xp++;attack(g,p);if(g.winner!==null)return true;if(p===1){if(g.round>=35){g.winner=s.hp===e.hp?'draw':s.hp>e.hp?1:0;return true}g.round++}start(g,foe(p));return true}
+ if(a.type==='gather'){s.gathered=true;s.pool[a.resource]+=2;log(g,name(p)+' gathered '+a.resource+'.')}
+ if(a.type==='draw'){s.extraDrawn=true;draw(g,p,1)}
+ if(a.type==='level'){s.level++;log(g,name(p)+' reached level '+s.level+'. Newly played cards are stronger.')}
+ if(a.type==='discard'){s.discarded=true;const i=s.hand.findIndex(x=>x.uid===a.uid),c=s.hand.splice(i,1)[0];s.grave.push(c);s.pool[catalog[c.id].resource]+=2;log(g,name(p)+' exchanged '+catalog[c.id].name+' for resources.')}
+ if(a.type==='recover'){s.recovered=true;s.recoveredUids.push(a.uid);const i=s.grave.findIndex(x=>x.uid===a.uid);s.hand.push(s.grave.splice(i,1)[0]);hurtHero(g,p,2);log(g,name(p)+' recovered a card for 2 HP.')}
  if(a.type==='play'){
  const i=s.hand.findIndex(x=>x.uid===a.uid),inst=s.hand.splice(i,1)[0],c=catalog[inst.id],v=scaled(c,s.level),l=a.lane??0;s.pool[c.resource]-=v.cost;log(g,name(p)+' played '+c.name+'.');
  if(c.type==='creature')s.board[l]={card:inst,attack:v.attack,hp:v.hp,maxHp:v.hp,ward:c.trait==='ward',fresh:true,poison:0,frozen:false};
@@ -82,7 +81,7 @@ export function act(g:Game,p:Player,a:Action):boolean{
  case 'destroy':destroy(g,foe(p),l);break;
  case 'move':s.board[a.to!]=u;s.board[l]=null;break;
  case 'draw':draw(g,p,v.power);break;
- case 'recover':{const k=s.grave.findIndex(x=>x.uid===a.graveUid);if(k>=0)s.hand.push(s.grave.splice(k,1)[0]);break}
+ case 'recover':{const k=s.grave.findIndex(x=>x.uid===a.graveUid);if(k>=0){s.recoveredUids.push(s.grave[k].uid);s.hand.push(s.grave.splice(k,1)[0])}break}
  case 'drain':heal(s,hurtHero(g,foe(p),v.power));break;
  case 'cleanse':if(u){u.poison=0;u.frozen=false;u.hp=Math.min(u.maxHp,u.hp+v.power)}break;
  case 'resource':s.pool[c.resource]+=v.power;break;
@@ -97,8 +96,8 @@ export function legalActions(g:Game,p:Player):Action[]{const s=g.sides[p],a:Acti
  for(const inst of s.hand){const c=catalog[inst.id];a.push({type:'discard',uid:inst.uid});if(c.type==='creature'||c.target==='enemy'||c.target==='ally'){for(let lane=0;lane<5;lane++)a.push({type:'play',uid:inst.uid,lane})}else if(c.target==='move'){for(let lane=0;lane<5;lane++)for(const to of [lane-1,lane+1])a.push({type:'play',uid:inst.uid,lane,to})}else if(c.target==='grave'){for(const i of s.grave)a.push({type:'play',uid:inst.uid,graveUid:i.uid})}else a.push({type:'play',uid:inst.uid})}
  return a.filter(x=>canAct(g,p,x))}
 function score(g:Game,p:Player,a:Action):number{const s=g.sides[p],e=g.sides[foe(p)];
- if(a.type==='end')return -20;if(a.type==='level')return 9;if(a.type==='draw')return s.hand.length<3?4:1;
- if(a.type==='gather')return s.hand.some(i=>catalog[i.id].resource===a.resource&&scaled(catalog[i.id],s.level).cost>s.pool[a.resource])?3:.1;
+ if(a.type==='end')return -20;if(a.type==='level')return 9;if(a.type==='draw')return s.hand.length<3?7:2;
+ if(a.type==='gather')return s.hand.some(i=>catalog[i.id].resource===a.resource&&scaled(catalog[i.id],s.level).cost>s.pool[a.resource])?6:.2;
  if(a.type==='recover')return s.hand.length<2&&s.hp>8?2:-2;
  if(a.type==='discard')return s.hand.length>=5&&s.pool[catalog[s.hand.find(i=>i.uid===a.uid)!.id].resource]<3?2:-2;
  const c=catalog[s.hand.find(i=>i.uid===a.uid)!.id],v=scaled(c,s.level),l=a.lane??0,u=s.board[l],t=e.board[l];let n=0;
@@ -115,10 +114,10 @@ function score(g:Game,p:Player,a:Action):number{const s=g.sides[p],e=g.sides[foe
  case 'move':n=e.board[l]&&!e.board[a.to!]?3:0;break;
  case 'draw':n=Math.min(maxHand-s.hand.length+1,s.deck.length,v.power)*2;break;
  case 'recover':n=s.hand.length<=3?3:0;break;
- case 'resource':n=2;break;
+ case 'resource':n=8;break;
  case 'sacrifice':n=u!.attack<=1?2:-3;break;
  case 'ward':n=u!.ward?0:Math.min(5,e.board[l]?.attack??1);break;
  case 'weaken':n=Math.min(t!.attack,v.power)*1.4;break;
  }return n-v.cost*.15
 }
-export function aiTurn(g:Game,p:Player=1){for(let i=0;i<4&&g.turn===p&&g.winner===null&&g.sides[p].ap>0;i++){const a=legalActions(g,p).filter(a=>a.type!=='end').sort((a,b)=>score(g,p,b)-score(g,p,a))[0];if(!a||score(g,p,a)<0)break;act(g,p,a)}if(g.turn===p&&g.winner===null)act(g,p,{type:'end'})}
+export function aiTurn(g:Game,p:Player=1){for(let i=0;i<100&&g.turn===p&&g.winner===null;i++){const a=legalActions(g,p).filter(a=>a.type!=='end').sort((a,b)=>score(g,p,b)-score(g,p,a))[0];if(!a||score(g,p,a)<=0)break;act(g,p,a)}if(g.turn===p&&g.winner===null)act(g,p,{type:'end'})}

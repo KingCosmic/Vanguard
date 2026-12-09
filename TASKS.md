@@ -4,6 +4,9 @@
 - [x] Implement 24-card decks, six-card hand cap, draw, five lanes, levels, resources, graveyard, AI.
 - [x] Implement deck builder and responsive Excalibur duel screen.
 - [x] Add rule tests and 90 simulated duels.
-- [ ] Confirm Render build and test results.
+- [x] Confirm v0.2 Render build and test results.
+- [x] Remove action-point limits; use resource-only card plays and once-per-turn utility actions.
+- [x] Change leveling XP to completed turns; guard repeated graveyard recovery and add combo tests.
+- [ ] Verify v0.3 build, tests and match balance.
 - [ ] Mobile playtest and tune balance.
 - [ ] Card art, animations, heroes and multiplayer deferred.
