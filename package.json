@@ -1,0 +1,22 @@
+{
+  "name": "vanguard-card-lab",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host 0.0.0.0",
+    "test": "tsx src/rules.test.ts"
+  },
+  "dependencies": {
+    "excalibur": "0.30.3",
+    "preact": "^10.26.4"
+  },
+  "devDependencies": {
+    "typescript": "~5.7.3",
+    "vite": "^6.1.0",
+    "tsx": "^4.19.3",
+    "@types/node": "^22.13.0"
+  }
+}

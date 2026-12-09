@@ -1,0 +1,7 @@
+import assert from 'node:assert/strict';
+import {newGame,play,sacrifice,move,endTurn,pools} from './rules';
+const soul=newGame('soul');soul.sides[0].hand=[pools.soul[0],pools.soul[3]];assert.equal(play(soul,0,0),false);assert.equal(sacrifice(soul,0,1),true);assert.equal(soul.sides[0].energy,4);assert.equal(soul.sides[0].banished,1);assert.equal(play(soul,0,0),true);assert.equal(soul.sides[1].hp,18);
+const pact=newGame('pact');pact.sides[0].corruption=8;pact.sides[0].hand=[pools.pact[0]];play(pact,0,0);assert.equal(pact.winner,1);assert.equal(pact.sides[1].hp,24);
+const k=newGame('kingdom');k.sides[0].board[1]={name:'Test',atk:3,hp:5};assert(move(k,0,1,0));assert(!move(k,0,0,1));k.sides[1].hand=[];endTurn(k);assert.equal(k.sides[0].score,1);
+for(const mode of ['soul','kingdom','pact'] as const){for(let n=0;n<30;n++){const g=newGame(mode);for(let round=0;round<80&&g.winner===null;round++){for(let i=0;i<12&&g.winner===null;i++){let done=false;for(let j=0;j<g.sides[0].hand.length&&!done;j++)for(let l=0;l<3&&!done;l++)done=play(g,0,j,l);if(!done){if(mode==='soul'&&g.sides[0].hand.length>1)sacrifice(g,0,0);else break}}endTurn(g)}assert.notEqual(g.winner,null,mode+' must terminate');assert(g.sides.every(s=>s.energy>=0&&s.hand.length<=9))}}
+console.log('Rules smoke tests passed');

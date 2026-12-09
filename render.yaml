@@ -1,0 +1,7 @@
+services:
+  - type: web
+    name: vanguard-card-lab
+    runtime: static
+    buildCommand: npm install && npm test && npm run build
+    staticPublishPath: ./dist
+    autoDeploy: true

@@ -1,6 +1,14 @@
-# Yu-Gi-Oh: Battle Masters
-Website for building and testing decks against others
+# Vanguard Card Lab
+Three independent turn-based card game prototypes against a local heuristic opponent. Browser-first: TypeScript, Vite, Preact, Excalibur. No backend, accounts or paid services required.
 
-At this point it's more of a ui style then a working prototype, I want to expand upon the functionality when I get the time.
+## Run
+npm install
+npm test
+npm run build
+npm run dev
 
-build decks and battle other online users
+## Deployment
+Render static site: branch master, build npm install && npm test && npm run build, publish dist. A Blueprint is included. Native Tauri 2 packaging is deferred; the game has no native dependencies.
+
+## Controls
+Select a mode, tap a card, select a lane when applicable, then Play. Soulbound cards can instead be sacrificed. Kingdom units may move once per turn. End turn resolves the computer opponent and advances the round. Rules and restart are available in every mode. Decks are shuffled fixed lists of 30 cards, three copies of ten designs. This is a balance experiment, not a finished TCG.

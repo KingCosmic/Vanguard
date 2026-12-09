@@ -1,0 +1,2 @@
+# Development guidelines
+Keep rules pure with no DOM, Excalibur or Preact dependencies. Store cards and rules in src/rules.ts, UI and Excalibur presentation in src/main.tsx. Use mobile-first touch interactions, no required hover or drag. Test rules before deployment. Keep experimental modes independent and use fixed starter decks until playtest feedback justifies deckbuilding. Prefer free static hosting; ask before costs. Tauri 2 is an optional future wrapper, not a runtime requirement. Update ROADMAP and TASKS with each milestone.
