@@ -6,6 +6,8 @@ export type Unit={card:Instance;attack:number;hp:number;maxHp:number;ward:boolea
 export type Side={hp:number;level:number;xp:number;gathered:boolean;extraDrawn:boolean;discarded:boolean;recovered:boolean;recoveredUids:number[];pool:Record<Resource,number>;affinities:Resource[];deck:Instance[];hand:Instance[];grave:Instance[];board:(Unit|null)[];fatigue:number};
 export type Game={sides:[Side,Side];turn:Player;round:number;winner:Player|'draw'|null;log:string[]};
 export type Action={type:'play';uid:number;lane?:number;to?:number;graveUid?:number}|{type:'gather';resource:Resource}|{type:'discard';uid:number}|{type:'recover';uid:number}|{type:'draw'}|{type:'level'}|{type:'end'};
+export type CombatStep={kind:'attack'|'utility'|'card'|'turn';title:string;player:Player;lane?:number;target?:'hero'|'unit';amount?:number};
+export type Trace=(state:Game,step:CombatStep)=>void;
 const foe=(p:Player):Player=>p===0?1:0;
 const name=(p:Player)=>p===0?'You':'Rival';
 export function log(g:Game,t:string){g.log=[t,...g.log].slice(0,60)}
@@ -44,21 +46,22 @@ export function canAct(g:Game,p:Player,a:Action):boolean{
  }
  }
 }
-function attack(g:Game,p:Player){const s=g.sides[p],e=g.sides[foe(p)];
+function attack(g:Game,p:Player,trace?:Trace){const s=g.sides[p],e=g.sides[foe(p)];
  for(let l=0;l<5;l++){const u=s.board[l];if(!u)continue;const c=catalog[u.card.id];if(u.fresh){u.fresh=false;if(c.trait!=='charge'){u.frozen=false;continue}}
  if(u.frozen){u.frozen=false;continue}
- if(c.trait==='income'){s.pool[c.resource]++;continue}
+ if(c.trait==='income'){s.pool[c.resource]++;trace?.(g,{kind:'utility',title:c.name+' generates 1 '+c.resource,player:p,lane:l});continue}
  if(c.trait==='regen')u.hp=Math.min(u.maxHp,u.hp+2);
  let n=u.attack+[-1,1].filter(i=>s.board[l+i]&&catalog[s.board[l+i]!.card.id].trait==='adjacent').length;
  if(c.trait==='berserk'&&u.hp<=u.maxHp/2)n+=2;if(n<=0)continue;
- let dealt:number;if(e.board[l]&&c.trait!=='pierce'){dealt=hurtUnit(g,foe(p),l,n);const target=e.board[l];if(target&&dealt>0){if(c.trait==='poison')target.poison=2;if(c.trait==='freeze')target.frozen=true}}
+ const targetKind=e.board[l]&&c.trait!=='pierce'?'unit':'hero';const targetName=targetKind==='unit'?catalog[e.board[l]!.card.id].name:(p===0?'rival hero':'your hero');let dealt:number;if(targetKind==='unit'){dealt=hurtUnit(g,foe(p),l,n);const target=e.board[l];if(target&&dealt>0){if(c.trait==='poison')target.poison=2;if(c.trait==='freeze')target.frozen=true}}
  else {dealt=hurtHero(g,foe(p),n);if(c.trait==='thief'&&e.pool.Gold>0){e.pool.Gold--;s.pool.Gold++}}
  if(c.trait==='lifesteal')heal(s,Math.min(3,dealt));if(c.trait==='growth'&&s.board[l]===u){u.attack++;u.hp++;u.maxHp++}
- log(g,c.name+' attacks for '+n+'.');check(g);if(g.winner!==null)return;
+ log(g,c.name+' hits '+targetName+' for '+dealt+' damage.');check(g);trace?.(g,{kind:'attack',title:c.name+' → '+targetName+' · '+dealt+' damage',player:p,lane:l,target:targetKind,amount:dealt});if(g.winner!==null)return;
  }}
-export function act(g:Game,p:Player,a:Action):boolean{
+export function act(g:Game,p:Player,a:Action,trace?:Trace):boolean{
  if(!canAct(g,p,a))return false;const s=g.sides[p],e=g.sides[foe(p)];
- if(a.type==='end'){s.xp++;attack(g,p);if(g.winner!==null)return true;if(p===1){if(g.round>=35){g.winner=s.hp===e.hp?'draw':s.hp>e.hp?1:0;return true}g.round++}start(g,foe(p));return true}
+ if(a.type==='end'){s.xp++;attack(g,p,trace);if(g.winner!==null)return true;if(p===1){if(g.round>=35){g.winner=s.hp===e.hp?'draw':s.hp>e.hp?1:0;trace?.(g,{kind:'turn',title:'Round limit reached',player:p});return true}g.round++}start(g,foe(p));trace?.(g,{kind:'turn',title:p===0?'Rival turn':'Your turn · round '+g.round,player:foe(p)});return true}
+ const played=a.type==='play'?catalog[s.hand.find(i=>i.uid===a.uid)!.id]:undefined;
  if(a.type==='gather'){s.gathered=true;s.pool[a.resource]+=2;log(g,name(p)+' gathered '+a.resource+'.')}
  if(a.type==='draw'){s.extraDrawn=true;draw(g,p,1)}
  if(a.type==='level'){s.level++;log(g,name(p)+' reached level '+s.level+'. Newly played cards are stronger.')}
@@ -90,7 +93,7 @@ export function act(g:Game,p:Player,a:Action):boolean{
  case 'weaken':e.board[l]!.attack=Math.max(0,e.board[l]!.attack-v.power);break;
  }
  }
- }check(g);return true
+ }check(g);trace?.(g,{kind:played?'card':'utility',title:played?name(p)+' played '+played.name:a.type==='draw'?name(p)+' drew a card':g.log[0],player:p,lane:a.type==='play'&&(played?.type==='creature'||played?.target==='enemy'||played?.target==='ally'||played?.target==='move')?a.lane:undefined});return true
 }
 export function legalActions(g:Game,p:Player):Action[]{const s=g.sides[p],a:Action[]=[{type:'end'},{type:'level'},{type:'draw'},...s.affinities.map(resource=>({type:'gather' as const,resource})),...s.grave.map(c=>({type:'recover' as const,uid:c.uid}))];
  for(const inst of s.hand){const c=catalog[inst.id];a.push({type:'discard',uid:inst.uid});if(c.type==='creature'||c.target==='enemy'||c.target==='ally'){for(let lane=0;lane<5;lane++)a.push({type:'play',uid:inst.uid,lane})}else if(c.target==='move'){for(let lane=0;lane<5;lane++)for(const to of [lane-1,lane+1])a.push({type:'play',uid:inst.uid,lane,to})}else if(c.target==='grave'){for(const i of s.grave)a.push({type:'play',uid:inst.uid,graveUid:i.uid})}else a.push({type:'play',uid:inst.uid})}
@@ -120,4 +123,21 @@ function score(g:Game,p:Player,a:Action):number{const s=g.sides[p],e=g.sides[foe
  case 'weaken':n=Math.min(t!.attack,v.power)*1.4;break;
  }return n-v.cost*.15
 }
-export function aiTurn(g:Game,p:Player=1){for(let i=0;i<100&&g.turn===p&&g.winner===null;i++){const a=legalActions(g,p).filter(a=>a.type!=='end').sort((a,b)=>score(g,p,b)-score(g,p,a))[0];if(!a||score(g,p,a)<=0)break;act(g,p,a)}if(g.turn===p&&g.winner===null)act(g,p,{type:'end'})}
+export function aiTurn(g:Game,p:Player=1,trace?:Trace){for(let i=0;i<100&&g.turn===p&&g.winner===null;i++){const a=legalActions(g,p).filter(a=>a.type!=='end').sort((a,b)=>score(g,p,b)-score(g,p,a))[0];if(!a||score(g,p,a)<=0)break;act(g,p,a,trace)}if(g.turn===p&&g.winner===null)act(g,p,{type:'end'},trace)}
+
+// Public forecast: resolve the visible battlefield only, with no new rival plays.
+// Uses the real combat resolver, including ward, armor, poison, growth and death effects.
+export function forecast(g:Game){
+ const copy=structuredClone(g);const attacks:CombatStep[]=[];const record:Trace=(_,s)=>{if(s.kind==='attack')attacks.push(s)};
+ if(copy.winner===null&&copy.turn===0){act(copy,0,{type:'end'},record);if(copy.winner===null&&copy.turn===1)act(copy,1,{type:'end'},record)}
+ return {attacks,heroHP:[copy.sides[0].hp,copy.sides[1].hp] as [number,number],winner:copy.winner};
+}
+export type ReplayFrame={state:Game;step:CombatStep;hpDelta:[number,number]};
+export function resolveTurn(g:Game):ReplayFrame[]{
+ const copy=structuredClone(g),frames:ReplayFrame[]=[];let hp:[number,number]=[g.sides[0].hp,g.sides[1].hp];
+ const record:Trace=(state,step)=>{const next:[number,number]=[state.sides[0].hp,state.sides[1].hp];frames.push({state:structuredClone(state),step,hpDelta:[next[0]-hp[0],next[1]-hp[1]]});hp=next};
+ if(act(copy,0,{type:'end'},record)&&copy.winner===null)aiTurn(copy,1,record);
+ // A terminal event can happen without an attack, e.g. fatigue or a round limit.
+ if(!frames.length||JSON.stringify(frames[frames.length-1].state)!==JSON.stringify(copy))record(copy,{kind:'turn',title:copy.winner===null?'Your turn':'Duel complete',player:copy.turn});
+ return frames;
+}

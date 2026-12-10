@@ -7,6 +7,9 @@
 - [x] Confirm v0.2 Render build and test results.
 - [x] Remove action-point limits; use resource-only card plays and once-per-turn utility actions.
 - [x] Change leveling XP to completed turns; guard repeated graveyard recovery and add combo tests.
-- [ ] Verify v0.3 build, tests and match balance.
+- [x] Verify v0.3 build and tests.
+- [x] Add visible-board forecast, target highlights, readable unit cards, health bars and step-by-step combat replay.
+- [x] Add forecast and replay parity tests.
+- [ ] Verify v0.4 deployment and phone usability.
 - [ ] Mobile playtest and tune balance.
 - [ ] Card art, animations, heroes and multiplayer deferred.
