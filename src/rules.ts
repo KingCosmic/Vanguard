@@ -129,7 +129,7 @@ export function aiTurn(g:Game,p:Player=1,trace?:Trace){for(let i=0;i<100&&g.turn
 // Uses the real combat resolver, including ward, armor, poison, growth and death effects.
 export function forecast(g:Game){
  const copy=structuredClone(g);const attacks:CombatStep[]=[];const record:Trace=(_,s)=>{if(s.kind==='attack')attacks.push(s)};
- if(copy.winner===null&&copy.turn===0){act(copy,0,{type:'end'},record);if(copy.winner===null&&copy.turn===1)act(copy,1,{type:'end'},record)}
+ if(copy.winner===null&&copy.turn===0){act(copy,0,{type:'end'},record);if(copy.winner===null)act(copy,1,{type:'end'},record)}
  return {attacks,heroHP:[copy.sides[0].hp,copy.sides[1].hp] as [number,number],winner:copy.winner};
 }
 export type ReplayFrame={state:Game;step:CombatStep;hpDelta:[number,number]};
