@@ -40,3 +40,25 @@ const frames=resolveTurn(view);assert.deepEqual(frames.at(-1)?.state,baseline);a
 const danger=structuredClone(view);danger.sides[0].hp=3;assert.equal(forecast(danger).winner,1);
 const blocked=structuredClone(view);blocked.sides[0].board[1]={card:{id:'shield-guard',uid:995,reborn:false},attack:0,hp:5,maxHp:5,ward:true,fresh:true,poison:0,frozen:false};assert.equal(forecast(blocked).heroHP[0],27);
 console.log('Visible-board forecasts, lethal warnings, and replay parity passed.');
+
+
+import {parseCard} from './cards';
+import {testDuel} from './rules';
+{
+ const {target,...base}=cards.find(c=>c.type==='spell')!;
+ const damage={op:'damage',power:3};
+ const freeze={op:'freeze',power:0};
+ for(const effects of [[damage,{op:'buff',power:2}],[{op:'script',power:2}],[{...damage,power:-1}],[]])
+   assert.throws(()=>parseCard({...base,effects}));
+ const draft=parseCard({...base,cost:8,effects:[damage,freeze,{op:'resource',power:2}]});
+ assert.equal(draft.target,'enemy');
+ const game=testDuel(draft,starters.Nightfall);
+ const [me,rival]=game.sides;
+ const play={type:'play' as const,uid:me.hand[0].uid,lane:1};
+ assert.equal(canAct(game,0,play),false);
+ rival.board[1]={card:{id:'militia',uid:99,reborn:false},attack:1,hp:3,maxHp:3,ward:false,fresh:false,poison:0,frozen:false};
+ assert.ok(act(game,0,play));
+ assert.equal(rival.board[1],null);
+ assert.equal(me.pool[draft.resource],2);
+ assert.equal(catalog[base.id].effects.length,1);
+}
