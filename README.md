@@ -13,3 +13,17 @@ No AP cap. Play any number of affordable cards. Gather +2 (one chosen resource),
 
 ## v0.4: combat readability
 Forecasts use the real resolver on a clone, assuming no new rival plays. They show projected HP, visible-board attacks and lethal threats, not hidden enemy cards. Turn resolution plays recorded snapshots with a fast/skip option. Card affordability, legal targets, unit details, health bars, and battle history are visible during play.
+
+
+## Card Lab
+Open Card Lab from Home and load any template. One draft autosaves locally.
+Test duel replaces one opening Crown card and tops up its resource.
+Return via Lab to iterate. A draft never changes the saved deck.
+
+src/cards.json defines the catalog. Creature traits use the existing combat
+rules. Spells run effects in order, for example
+`[{"op":"heroDamage","power":3},{"op":"draw","power":1}]`.
+See targets in src/cards.ts for supported operations. Steps share one target.
+Move, recover, sacrifice and destroy must come last. Missing targets are skipped.
+Positive powers scale by level except draw, resource and sacrifice.
+Descriptions are manual. New operation types require rules and AI code.

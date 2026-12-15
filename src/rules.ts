@@ -15,7 +15,11 @@ function shuffle<T>(a:T[],random:()=>number){for(let i=a.length-1;i>0;i--){const
 function check(g:Game){if(g.winner!==null)return;const [a,b]=g.sides;if(a.hp<=0||b.hp<=0)g.winner=a.hp<=0&&b.hp<=0?'draw':a.hp<=0?1:0}
 function heal(s:Side,n:number){s.hp=Math.min(30,s.hp+n)}
 function hurtHero(g:Game,p:Player,n:number){const s=g.sides[p],d=Math.min(Math.max(0,s.hp),n);s.hp=Math.max(0,s.hp-n);return d}
-export function scaled(c:Card,level:number){return {cost:c.cost+(level-1),attack:c.attack+(c.attack>0?level-1:0),hp:c.hp+2*(level-1),power:c.power+(c.power>0&&c.effect!=='draw'&&c.effect!=='resource'&&c.effect!=='sacrifice'?level-1:0)}}
+export function effectPower({op,power}:Card['effects'][number],level:number){
+ return power+(power>0&&!['draw','resource','sacrifice'].includes(op)?level-1:0)
+}
+export function scaled(c:Card,level:number){return {cost:c.cost+(level-1),attack:c.attack+(c.attack>0?level-1:0),hp:c.hp+2*(level-1),power:c.effects.length?effectPower(c.effects[0],level):0}}
+
 export function nextLevelXP(s:Side){return s.level===1?3:s.level===2?8:Infinity}
 function draw(g:Game,p:Player,n:number,fatigue=false){const s=g.sides[p];for(let i=0;i<n&&s.hand.length<maxHand;i++){const c=s.deck.pop();if(c)s.hand.push(c);else {if(fatigue){s.fatigue++;hurtHero(g,p,s.fatigue);log(g,name(p)+' took '+s.fatigue+' fatigue damage.')}break}}check(g)}
 function destroy(g:Game,p:Player,l:number){const s=g.sides[p],u=s.board[l];if(!u)return;s.board[l]=null;const c=catalog[u.card.id];log(g,c.name+' fell.');
@@ -72,25 +76,28 @@ export function act(g:Game,p:Player,a:Action,trace?:Trace):boolean{
  if(c.type==='creature')s.board[l]={card:inst,attack:v.attack,hp:v.hp,maxHp:v.hp,ward:c.trait==='ward',fresh:true,poison:0,frozen:false};
  else {
  s.grave.push(inst);
+ for(const step of c.effects){
+ const power=effectPower(step,s.level);
  const u=s.board[l];
- switch(c.effect){
- case 'damage':hurtUnit(g,foe(p),l,v.power);break;
- case 'heroDamage':hurtHero(g,foe(p),v.power);break;
- case 'heal':heal(s,v.power);break;
- case 'mend':if(u)u.hp=Math.min(u.maxHp,u.hp+v.power);break;
- case 'buff':if(u)u.attack+=v.power;break;
- case 'sweep':for(let j=0;j<5;j++)hurtUnit(g,foe(p),j,v.power);break;
- case 'freeze':e.board[l]!.frozen=true;break;
+ switch(step.op){
+ case 'damage':hurtUnit(g,foe(p),l,power);break;
+ case 'heroDamage':hurtHero(g,foe(p),power);break;
+ case 'heal':heal(s,power);break;
+ case 'mend':if(u)u.hp=Math.min(u.maxHp,u.hp+power);break;
+ case 'buff':if(u)u.attack+=power;break;
+ case 'sweep':for(let j=0;j<5;j++)hurtUnit(g,foe(p),j,power);break;
+ case 'freeze':if(e.board[l])e.board[l].frozen=true;break;
  case 'destroy':destroy(g,foe(p),l);break;
  case 'move':s.board[a.to!]=u;s.board[l]=null;break;
- case 'draw':draw(g,p,v.power);break;
- case 'recover':{const k=s.grave.findIndex(x=>x.uid===a.graveUid);if(k>=0){s.recoveredUids.push(s.grave[k].uid);s.hand.push(s.grave.splice(k,1)[0])}break}
- case 'drain':heal(s,hurtHero(g,foe(p),v.power));break;
- case 'cleanse':if(u){u.poison=0;u.frozen=false;u.hp=Math.min(u.maxHp,u.hp+v.power)}break;
- case 'resource':s.pool[c.resource]+=v.power;break;
- case 'sacrifice':destroy(g,p,l);s.pool[c.resource]+=v.power;break;
+ case 'draw':draw(g,p,power);break;
+ case 'recover':{const k=s.grave.findIndex(x=>x.uid===a.graveUid);if(k>=0&&s.hand.length<maxHand){s.recoveredUids.push(s.grave[k].uid);s.hand.push(s.grave.splice(k,1)[0])}break}
+ case 'drain':heal(s,hurtHero(g,foe(p),power));break;
+ case 'cleanse':if(u){u.poison=0;u.frozen=false;u.hp=Math.min(u.maxHp,u.hp+power)}break;
+ case 'resource':s.pool[c.resource]+=power;break;
+ case 'sacrifice':destroy(g,p,l);s.pool[c.resource]+=power;break;
  case 'ward':if(u)u.ward=true;break;
- case 'weaken':e.board[l]!.attack=Math.max(0,e.board[l]!.attack-v.power);break;
+ case 'weaken':if(e.board[l])e.board[l].attack=Math.max(0,e.board[l]!.attack-power);break;
+ }
  }
  }
  }check(g);trace?.(g,{kind:played?'card':'utility',title:played?name(p)+' played '+played.name:a.type==='draw'?name(p)+' drew a card':g.log[0],player:p,lane:a.type==='play'&&(played?.type==='creature'||played?.target==='enemy'||played?.target==='ally'||played?.target==='move')?a.lane:undefined});return true
@@ -105,22 +112,25 @@ function score(g:Game,p:Player,a:Action):number{const s=g.sides[p],e=g.sides[foe
  if(a.type==='discard')return s.hand.length>=5&&s.pool[catalog[s.hand.find(i=>i.uid===a.uid)!.id].resource]<3?2:-2;
  const c=catalog[s.hand.find(i=>i.uid===a.uid)!.id],v=scaled(c,s.level),l=a.lane??0,u=s.board[l],t=e.board[l];let n=0;
  if(c.type==='creature')return 3+v.attack*.6+v.hp*.25+(t?Math.min(v.hp,t.attack)*.3:2)+(c.trait==='charge'?1:0)-(v.cost*.15)+(c.trait==='income'?1:0);
- switch(c.effect){
- case 'damage':n=Math.min(t!.hp,v.power)+(t!.hp<=v.power?4:0)-(t!.ward?2:0);break;
- case 'heroDamage':case 'drain':n=v.power+(e.hp<=v.power?40:0)+(c.effect==='drain'?Math.min(30-s.hp,v.power):0);break;
- case 'heal':n=Math.min(30-s.hp,v.power)*(s.hp<12?1.6:.7);break;
- case 'mend':case 'cleanse':n=Math.min(u!.maxHp-u!.hp,v.power)+(u!.frozen||u!.poison?2:0);break;
- case 'buff':n=v.power*1.7;break;
- case 'sweep':n=e.board.reduce((sum,b)=>sum+(b?Math.min(v.power,b.hp)+(b.hp<=v.power?3:0):0),0);break;
- case 'freeze':n=t!.frozen?0:t!.attack*.9;break;
- case 'destroy':n=t!.attack+t!.hp*.5;break;
- case 'move':n=e.board[l]&&!e.board[a.to!]?3:0;break;
- case 'draw':n=Math.min(maxHand-s.hand.length+1,s.deck.length,v.power)*2;break;
- case 'recover':n=s.hand.length<=3?3:0;break;
- case 'resource':n=8;break;
- case 'sacrifice':n=u!.attack<=1?2:-3;break;
- case 'ward':n=u!.ward?0:Math.min(5,e.board[l]?.attack??1);break;
- case 'weaken':n=Math.min(t!.attack,v.power)*1.4;break;
+ for(const step of c.effects){
+ const power=effectPower(step,s.level);
+ switch(step.op){
+ case 'damage':n+=Math.min(t!.hp,power)+(t!.hp<=power?4:0)-(t!.ward?2:0);break;
+ case 'heroDamage':case 'drain':n+=power+(e.hp<=power?40:0)+(step.op==='drain'?Math.min(30-s.hp,power):0);break;
+ case 'heal':n+=Math.min(30-s.hp,power)*(s.hp<12?1.6:.7);break;
+ case 'mend':case 'cleanse':n+=Math.min(u!.maxHp-u!.hp,power)+(u!.frozen||u!.poison?2:0);break;
+ case 'buff':n+=power*1.7;break;
+ case 'sweep':n+=e.board.reduce((sum,b)=>sum+(b?Math.min(power,b.hp)+(b.hp<=power?3:0):0),0);break;
+ case 'freeze':n+=t!.frozen?0:t!.attack*.9;break;
+ case 'destroy':n+=t!.attack+t!.hp*.5;break;
+ case 'move':n+=e.board[l]&&!e.board[a.to!]?3:0;break;
+ case 'draw':n+=Math.min(maxHand-s.hand.length+1,s.deck.length,power)*2;break;
+ case 'recover':n+=s.hand.length<=3?3:0;break;
+ case 'resource':n+=8;break;
+ case 'sacrifice':n+=u!.attack<=1?2:-3;break;
+ case 'ward':n+=u!.ward?0:Math.min(5,e.board[l]?.attack??1);break;
+ case 'weaken':n+=Math.min(t!.attack,power)*1.4;break;
+ }
  }return n-v.cost*.15
 }
 export function aiTurn(g:Game,p:Player=1,trace?:Trace){for(let i=0;i<100&&g.turn===p&&g.winner===null;i++){const a=legalActions(g,p).filter(a=>a.type!=='end').sort((a,b)=>score(g,p,b)-score(g,p,a))[0];if(!a||score(g,p,a)<=0)break;act(g,p,a,trace)}if(g.turn===p&&g.winner===null)act(g,p,{type:'end'},trace)}
@@ -140,4 +150,17 @@ export function resolveTurn(g:Game):ReplayFrame[]{
  // A terminal event can happen without an attack, e.g. fatigue or a round limit.
  if(!frames.length||JSON.stringify(frames[frames.length-1].state)!==JSON.stringify(copy))record(copy,{kind:'turn',title:copy.winner===null?'Your turn':'Duel complete',player:copy.turn});
  return frames;
+}
+
+
+// Replace one opening instance, keeping its UID and the 24-card total.
+export function testDuel(card:Card,enemy:string[]){
+ const game=newGame(starters.Crown,enemy);
+ const side=game.sides[0];
+ const id='@draft';
+ catalog[id]={...card,id};
+ side.hand[0].id=id;
+ if(!side.affinities.includes(card.resource))side.affinities.push(card.resource);
+ side.pool[card.resource]=Math.max(side.pool[card.resource],card.cost);
+ return game;
 }

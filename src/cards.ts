@@ -4,23 +4,52 @@ export const colors:Record<Resource,string>={Gold:'#d9b46b',Mana:'#70a7ed',Natur
 export type Trait='none'|'charge'|'armor'|'pierce'|'thief'|'income'|'regen'|'poison'|'adjacent'|'ward'|'rebirth'|'lifesteal'|'deathburst'|'scavenge'|'freeze'|'berserk'|'growth';
 export const traitText:Record<Trait,string>={none:'',charge:'Attacks on the turn summoned.',armor:'Reduces incoming damage by 1 (minimum 1).',pierce:'Attacks the enemy hero directly.',thief:'When hitting the hero, steals 1 Gold if available.',income:'Generates 1 of its resource instead of attacking.',regen:'Restores 2 HP before attacking.',poison:'Damaged enemies take 2 damage at the start of their next turn.',adjacent:'Adjacent allies gain +1 attack while this survives.',ward:'Absorbs the first damaging hit.',rebirth:'Returns to hand once per card instance when killed, if space permits.',lifesteal:'Heals your hero by damage dealt, up to 3.',deathburst:'On death, deals 2 damage to opposing creature or hero.',scavenge:'On death, gain 2 of its resource.',freeze:'A creature damaged by this skips its next attack.',berserk:'Gains +2 attack while at or below half maximum HP.',growth:'Gains +1 attack and max/current HP after attacking.'};
 export type Effect='damage'|'heroDamage'|'heal'|'mend'|'buff'|'sweep'|'freeze'|'destroy'|'move'|'draw'|'recover'|'drain'|'cleanse'|'resource'|'sacrifice'|'ward'|'weaken';
-export type Card={id:string;name:string;resource:Resource;cost:number;type:'creature'|'spell';attack:number;hp:number;trait:Trait;effect?:Effect;power:number;target:'none'|'enemy'|'ally'|'move'|'grave';description:string};
-const unit=(resource:Resource,name:string,cost:number,attack:number,hp:number,trait:Trait='none'):Card=>({id:name.toLowerCase().replace(/[^a-z0-9]+/g,'-'),name,resource,cost,type:'creature',attack,hp,trait,power:0,target:'none',description:traitText[trait]||'A reliable battlefield combatant.'});
-const spell=(resource:Resource,name:string,cost:number,effect:Effect,power:number,target:Card['target'],description:string):Card=>({id:name.toLowerCase().replace(/[^a-z0-9]+/g,'-'),name,resource,cost,type:'spell',attack:0,hp:0,trait:'none',effect,power,target,description});
-const G='Gold',M='Mana',N='Nature',L='Light',D='Dark';
-export const cards:Card[]=[
-unit(G,'Militia',1,1,3),unit(G,'Sellsword',2,3,2),unit(G,'Shield Guard',3,2,5,'armor'),unit(G,'Goblin Cutpurse',2,2,2,'thief'),unit(G,'Quartermaster',2,0,4,'income'),unit(G,'Royal Captain',4,3,5,'adjacent'),unit(G,'Lancer',3,3,2,'charge'),unit(G,'Assassin',4,2,3,'pierce'),unit(G,'Siege Golem',6,6,8),unit(G,'Duelist',3,3,4,'berserk'),
-spell(G,'Arrow Volley',3,'sweep',2,'none','Deal 2 damage to every enemy creature.'),spell(G,'Sharpen Steel',2,'buff',2,'ally','Give a friendly creature +2 attack.'),spell(G,'Field Rations',2,'mend',4,'ally','Restore 4 HP to a friendly creature.'),spell(G,'Forced March',1,'move',0,'move','Move a friendly creature to an adjacent empty slot.'),spell(G,'War Tax',1,'resource',3,'none','Generate 3 Gold.'),
-unit(M,'Spark Sprite',1,2,1),unit(M,'Apprentice',2,2,3),unit(M,'Rune Sentinel',3,2,5,'ward'),unit(M,'Frost Weaver',3,2,4,'freeze'),unit(M,'Arcane Familiar',2,0,3,'income'),unit(M,'Thunder Drake',4,4,3,'charge'),unit(M,'Illusionist',3,2,3,'pierce'),unit(M,'Mana Construct',4,3,6,'armor'),unit(M,'Storm Elemental',5,5,4,'deathburst'),unit(M,'Astral Leviathan',7,7,7,'ward'),
-spell(M,'Firebolt',2,'damage',4,'enemy','Deal 4 damage to an enemy creature.'),spell(M,'Arcane Missiles',3,'heroDamage',4,'none','Deal 4 damage to the enemy hero.'),spell(M,'Ice Prison',2,'freeze',0,'enemy','Enemy creature skips its next attack.'),spell(M,'Chain Lightning',4,'sweep',3,'none','Deal 3 damage to every enemy creature.'),spell(M,'Forbidden Study',1,'draw',2,'none','Draw up to 2 cards.'),
-unit(N,'Sapling',1,1,3,'growth'),unit(N,'Forest Wolf',2,3,2),unit(N,'Bramble Toad',2,2,3,'poison'),unit(N,'Grove Tender',2,0,4,'income'),unit(N,'Ancient Oak',4,2,8,'regen'),unit(N,'Wild Stag',3,3,4,'adjacent'),unit(N,'Dire Boar',3,4,3,'berserk'),unit(N,'Venom Wyvern',4,3,5,'poison'),unit(N,'Grizzly',4,5,6),unit(N,'Worldroot',7,5,10,'growth'),
-spell(N,'Entangling Roots',1,'freeze',0,'enemy','Enemy creature skips its next attack.'),spell(N,'Verdant Bloom',2,'mend',5,'ally','Restore 5 HP to a friendly creature.'),spell(N,'Overgrowth',3,'buff',3,'ally','Give a friendly creature +3 attack.'),spell(N,'Thorn Strike',2,'damage',3,'enemy','Deal 3 damage to an enemy creature.'),spell(N,'Forage',1,'resource',3,'none','Generate 3 Nature.'),
-unit(L,'Pilgrim',1,1,3),unit(L,'Dawn Acolyte',2,2,3,'lifesteal'),unit(L,'Sunblade',3,4,2,'charge'),unit(L,'Temple Guardian',3,2,6,'armor'),unit(L,'Beacon Keeper',2,0,4,'income'),unit(L,'Seraph',4,3,5,'ward'),unit(L,'Phoenix',4,3,3,'rebirth'),unit(L,'Paladin',4,3,6,'adjacent'),unit(L,'Dawnbringer',5,4,6,'lifesteal'),unit(L,'Celestial Arbiter',7,6,9,'ward'),
-spell(L,'Mend Soul',2,'heal',5,'none','Restore 5 hero HP.'),spell(L,'Radiant Shield',2,'ward',0,'ally','Give a friendly creature a ward.'),spell(L,'Purifying Ray',3,'damage',5,'enemy','Deal 5 damage to an enemy creature.'),spell(L,'Absolution',2,'cleanse',3,'ally','Remove poison and freeze, then heal 3 HP.'),spell(L,'Second Dawn',3,'recover',0,'grave','Recover a selected graveyard card without losing hero HP (once per card per turn).'),
-unit(D,'Skeleton',1,2,2),unit(D,'Grave Imp',2,2,2,'scavenge'),unit(D,'Crypt Leech',2,2,3,'lifesteal'),unit(D,'Ghoul',3,3,4,'poison'),unit(D,'Soul Collector',2,0,3,'income'),unit(D,'Wraith',3,2,3,'pierce'),unit(D,'Bone Knight',3,3,5,'armor'),unit(D,'Banshee',4,4,3,'deathburst'),unit(D,'Revenant',4,4,4,'rebirth'),unit(D,'Abyssal Tyrant',7,7,7,'lifesteal'),
-spell(D,'Soul Drain',3,'drain',3,'none','Deal 3 hero damage and heal yourself by damage dealt.'),spell(D,'Wither',2,'weaken',2,'enemy','Reduce enemy creature attack by 2 (minimum 0).'),spell(D,'Execute',5,'destroy',0,'enemy','Destroy an enemy creature, ignoring ward.'),spell(D,'Blood Offering',1,'sacrifice',4,'ally','Destroy a friendly creature; generate 4 Dark.'),spell(D,'Raise the Fallen',3,'recover',0,'grave','Recover a selected graveyard card without losing hero HP (once per card per turn).')
-];
+import definitions from './cards.json';
+
+export const targets = {
+ damage:'enemy', heroDamage:'none', heal:'none', mend:'ally', buff:'ally',
+ sweep:'none', freeze:'enemy', destroy:'enemy', move:'move', draw:'none',
+ recover:'grave', drain:'none', cleanse:'ally', resource:'none', sacrifice:'ally',
+ ward:'ally', weaken:'enemy'
+} as const satisfies Record<Effect,string>;
+type Step = {op:Effect; power:number};
+export type Card = {
+ id:string; name:string; resource:Resource; cost:number; type:'creature'|'spell';
+ attack:number; hp:number; trait:Trait; effects:Step[]; description:string;
+ target:typeof targets[Effect]
+};
+export function parseCard(value:unknown):Card {
+ const c=value as Omit<Card,'target'>;
+ const number=(n:number,min=0)=>Number.isInteger(n)&&n>=min&&n<=99;
+ if(!c||typeof c.id!=='string'||!/^[a-z0-9-]{1,64}$/.test(c.id)||Object.hasOwn(Object.prototype,c.id)
+    ||typeof c.name!=='string'||!c.name.trim()||c.name.length>48
+    ||typeof c.description!=='string'||c.description.length>240
+    ||!resources.includes(c.resource)||!number(c.cost)||!number(c.attack)||!number(c.hp)
+    ||typeof c.trait!=='string'||!Object.hasOwn(traitText,c.trait)||!Array.isArray(c.effects))
+   throw Error('Check ID, name, description, resource, trait and integer stats (0–99).');
+ const extra=Object.keys(c).find(k=>!['id','name','description','resource','cost','type','attack','hp','trait','effects'].includes(k));
+ if(extra)throw Error('Unknown field '+extra);
+ if(c.type==='creature'){
+   if(!c.hp||c.effects.length)throw Error('Creatures need HP and use a trait. Leave effects empty.');
+ }else if(c.type!=='spell'||c.attack||c.hp||c.trait!=='none'||!c.effects.length||c.effects.length>8)
+   throw Error('Spells need 1–8 effects, zero attack and HP, and trait none.');
+ let target:Card['target']='none';
+ for(const [i,step] of c.effects.entries()){
+   if(!step||typeof step.op!=='string'||!Object.hasOwn(targets,step.op)||!number(step.power)||Object.keys(step).length!==2)
+     throw Error('Effect '+(i+1)+' needs a known op and integer power (0–99).');
+   const t=targets[step.op];
+   if(t==='none')continue;
+   if(target!=='none'&&target!==t)throw Error('Use only one target type per spell.');
+   if(['move','recover','sacrifice','destroy'].includes(step.op)&&i!==c.effects.length-1)
+     throw Error(step.op+' must come last.');
+   target=t;
+ }
+ return {...c,target};
+}
+export const cards=definitions.map(parseCard);
+if(new Set(cards.map(c=>c.id)).size!==cards.length)throw Error('Duplicate card ID');
 export const catalog=Object.fromEntries(cards.map(c=>[c.id,c])) as Record<string,Card>;
 export const maxHand=6,deckSize=24;
 export function validDeck(ids:string[]):boolean{const count:Record<string,number>={};return ids.length===deckSize&&ids.every(id=>!!catalog[id]&&(count[id]=(count[id]??0)+1)<=2)&&new Set(ids.map(id=>catalog[id].resource)).size<=3}
 export const starters:Record<string,string[]>={Crown:[...cards.filter(c=>c.resource==='Gold').slice(0,9),...cards.filter(c=>c.resource==='Light').slice(0,5),...cards.filter(c=>c.resource==='Gold').slice(10),...cards.filter(c=>c.resource==='Light').slice(10)].map(c=>c.id),Wildfire:[...cards.filter(c=>c.resource==='Nature').slice(0,9),...cards.filter(c=>c.resource==='Mana').slice(0,5),...cards.filter(c=>c.resource==='Nature').slice(10),...cards.filter(c=>c.resource==='Mana').slice(10)].map(c=>c.id),Nightfall:[...cards.filter(c=>c.resource==='Dark').slice(0,9),...cards.filter(c=>c.resource==='Mana').slice(0,5),...cards.filter(c=>c.resource==='Dark').slice(10),...cards.filter(c=>c.resource==='Mana').slice(10)].map(c=>c.id)};
+

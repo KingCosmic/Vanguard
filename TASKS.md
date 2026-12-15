@@ -13,3 +13,5 @@
 - [ ] Verify v0.4 deployment and phone usability.
 - [ ] Mobile playtest and tune balance.
 - [ ] Card art, animations, heroes and multiplayer deferred.
+
+- [x] JSON catalog, validated spell chains and local Card Lab test duels.
